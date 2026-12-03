@@ -18,6 +18,22 @@ module.exports = async (req, res, next) => {
     if (!user) {
       return res.status(401).json({ message: "User not found" });
     }
+    if (user.isSuspended) {
+      return res.status(403).json({
+        message: user.suspendedReason
+          ? `Account suspended: ${user.suspendedReason}`
+          : "Your account has been suspended by an administrator.",
+      });
+    }
+    if (
+      user.passwordChangedAt &&
+      decoded.iat &&
+      decoded.iat * 1000 < user.passwordChangedAt.getTime() - 1000
+    ) {
+      return res.status(401).json({
+        message: "Session expired after password change. Please sign in again.",
+      });
+    }
 
     req.user = user;
     next();

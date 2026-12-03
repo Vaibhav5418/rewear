@@ -4,14 +4,21 @@ const cloudinary = require("../config/cloudinary");
 const {
   addItem,
   getAllItems,
+  getTrendingItems,
+  getRecommendations,
+  getFilterMetadata,
+  getItemById,
+  getRelatedItems,
   getUnapprovedItems,
   updateItemApproval,
   getUserItems,
+  updateItem,
+  deleteItem,
   handleSwapOrRedeem,
 } = require("../controllers/itemController");
 const authMiddleware = require("../middleware/authMiddleware");
+const optionalAuthMiddleware = require("../middleware/optionalAuthMiddleware");
 const adminMiddleware = require("../middleware/adminMiddleware");
-const Item = require("../models/Item");
 
 const router = express.Router();
 
@@ -55,141 +62,92 @@ const storage = {
   },
 };
 
-// Enhanced multer configuration with file validation
 const upload = multer({
   storage,
   limits: {
-    fileSize: 5 * 1024 * 1024, // 5MB limit
-    files: 1
+    fileSize: 5 * 1024 * 1024, // 5MB per file
+    files: 5,
   },
   fileFilter: (req, file, cb) => {
-    console.log("File filter - File info:", {
-      fieldname: file.fieldname,
-      originalname: file.originalname,
-      mimetype: file.mimetype,
-      size: file.size
-    });
-
-    // Check file type
-    const allowedMimes = ['image/jpeg', 'image/jpg', 'image/png'];
+    const allowedMimes = ["image/jpeg", "image/jpg", "image/png"];
     if (!allowedMimes.includes(file.mimetype)) {
-      const error = new Error('Invalid file type. Only JPEG, JPG, and PNG files are allowed.');
-      error.code = 'INVALID_FILE_TYPE';
+      const error = new Error("Invalid file type. Only JPEG, JPG, and PNG files are allowed.");
+      error.code = "INVALID_FILE_TYPE";
       return cb(error, false);
     }
 
-    // Check file size (additional check)
     if (file.size && file.size > 5 * 1024 * 1024) {
-      const error = new Error('File too large. Maximum size is 5MB.');
-      error.code = 'FILE_TOO_LARGE';
+      const error = new Error("File too large. Maximum size is 5MB.");
+      error.code = "FILE_TOO_LARGE";
       return cb(error, false);
     }
 
     cb(null, true);
-  }
+  },
 });
 
-// Multer error handling middleware
 const handleMulterError = (error, req, res, next) => {
-  console.error("Multer error:", error);
-  
   if (error instanceof multer.MulterError) {
-    if (error.code === 'LIMIT_FILE_SIZE') {
-      return res.status(400).json({
-        message: 'File too large. Maximum size is 5MB.'
-      });
+    if (error.code === "LIMIT_FILE_SIZE") {
+      return res.status(400).json({ message: "File too large. Maximum size is 5MB." });
     }
-    if (error.code === 'LIMIT_FILE_COUNT') {
-      return res.status(400).json({
-        message: 'Too many files. Only one file is allowed.'
-      });
+    if (error.code === "LIMIT_FILE_COUNT") {
+      return res.status(400).json({ message: "Too many files. Up to 5 images are allowed." });
     }
-    if (error.code === 'LIMIT_UNEXPECTED_FILE') {
+    if (error.code === "LIMIT_UNEXPECTED_FILE") {
       return res.status(400).json({
-        message: 'Unexpected file field. Use "image" field name.'
+        message: 'Unexpected file field. Use "image" or "images".',
       });
     }
   }
-  
-  if (error.code === 'INVALID_FILE_TYPE') {
-    return res.status(400).json({
-      message: error.message
-    });
+
+  if (error.code === "INVALID_FILE_TYPE" || error.code === "FILE_TOO_LARGE") {
+    return res.status(400).json({ message: error.message });
   }
-  
-  if (error.code === 'FILE_TOO_LARGE') {
-    return res.status(400).json({
-      message: error.message
-    });
-  }
-  
-  // Generic multer error
-  return res.status(400).json({
-    message: 'File upload error: ' + error.message
+
+  return res.status(400).json({ message: "File upload error: " + error.message });
+};
+
+const handleItemUpload = (req, res, next) => {
+  upload.fields([
+    { name: "image", maxCount: 1 },
+    { name: "images", maxCount: 5 },
+  ])(req, res, (err) => {
+    if (err) return handleMulterError(err, req, res, next);
+    next();
   });
 };
 
-// ✅ Routes with enhanced error handling
-router.post("/", authMiddleware, (req, res, next) => {
-  console.log("POST /items - Starting upload process");
-  console.log("Request headers:", {
-    'content-type': req.headers['content-type'],
-    'authorization': req.headers['authorization'] ? 'Bearer [hidden]' : 'None'
-  });
-  
-  upload.single("image")(req, res, (err) => {
-    if (err) {
-      return handleMulterError(err, req, res, next);
-    }
-    next();
-  });
-}, addItem);
+// ✅ Create item (supports single "image" and/or multi "images")
+router.post("/", authMiddleware, handleItemUpload, addItem);
 
-router.get("/", getAllItems);
+// ✅ Public catalog & discovery routes (defined before /:id)
+router.get("/", optionalAuthMiddleware, getAllItems);
+router.get("/trending", optionalAuthMiddleware, getTrendingItems);
+router.get("/recommendations", optionalAuthMiddleware, getRecommendations);
+router.get("/filters", getFilterMetadata);
 router.get("/user", authMiddleware, getUserItems);
 
-// Admin-only routes
+// ✅ Admin moderation routes
 router.get("/pending", authMiddleware, adminMiddleware, getUnapprovedItems);
 router.put("/approve/:id", authMiddleware, adminMiddleware, updateItemApproval);
 
-// Swap/Redeem
+// ✅ Wallet purchase / redeem
 router.post("/swap/:id", authMiddleware, handleSwapOrRedeem);
 
-// Get single item by ID with better error handling
-// Health check route for debugging
+// ✅ Health check
 router.get("/health/check", (req, res) => {
   res.json({
     status: "OK",
     timestamp: new Date().toISOString(),
-    cloudinary: cloudinary.config().cloud_name ? "Connected" : "Not configured"
+    cloudinary: cloudinary.config().cloud_name ? "Connected" : "Not configured",
   });
 });
 
-router.get("/:id", async (req, res) => {
-  try {
-    const { id } = req.params;
-    
-    // Validate ObjectId format
-    if (!id.match(/^[0-9a-fA-F]{24}$/)) {
-      return res.status(400).json({ message: "Invalid item ID format" });
-    }
-    
-    const item = await Item.findById(id).populate("uploader", "name email");
-    
-    if (!item) {
-      return res.status(404).json({ message: "Item not found" });
-    }
-    
-    res.json(item);
-  } catch (err) {
-    console.error("Error fetching item by ID:", err);
-    
-    if (err.name === 'CastError') {
-      return res.status(400).json({ message: "Invalid item ID" });
-    }
-    
-    res.status(500).json({ message: "Server error" });
-  }
-});
+// ✅ Single item, related items, update & delete
+router.get("/:id/related", optionalAuthMiddleware, getRelatedItems);
+router.get("/:id", getItemById);
+router.put("/:id", authMiddleware, handleItemUpload, updateItem);
+router.delete("/:id", authMiddleware, deleteItem);
 
 module.exports = router;
