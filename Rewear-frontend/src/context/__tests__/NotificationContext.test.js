@@ -56,3 +56,33 @@ test("NotificationProvider requests stream ticket and opens EventSource without 
     Storage.prototype.getItem = originalGetItem;
   }
 });
+
+test("NotificationProvider blocks malformed tickets from opening EventSource", async () => {
+  api.get.mockResolvedValue({ data: { notifications: [], unreadCount: 0 } });
+  api.post.mockResolvedValue({ data: { ticket: "bad/ticket?next=https://evil.com" } });
+
+  const createdUrls = [];
+  const originalEventSource = global.EventSource;
+  global.EventSource = function MockEventSource(url) {
+    createdUrls.push(url);
+    return {
+      addEventListener: jest.fn(),
+      close: jest.fn(),
+    };
+  };
+
+  try {
+    render(
+      <ToastProvider>
+        <NotificationProvider>
+          <div>Notifications Safe</div>
+        </NotificationProvider>
+      </ToastProvider>
+    );
+
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/notifications/stream-ticket"));
+    expect(createdUrls.length).toBe(0);
+  } finally {
+    global.EventSource = originalEventSource;
+  }
+});

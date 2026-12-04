@@ -1,3 +1,4 @@
+const mongoose = require("mongoose");
 const Cart = require("../models/Cart");
 const Item = require("../models/Item");
 const Order = require("../models/Order");
@@ -10,6 +11,20 @@ const { runInTransaction } = require("../utils/dbTransaction");
 const razorpayService = require("../services/razorpayService");
 
 const OBJECT_ID_REGEX = /^[0-9a-fA-F]{24}$/;
+const SAFE_WEBHOOK_TOKEN_REGEX = /^[a-zA-Z0-9_.:-]{1,128}$/;
+
+const toSafeObjectId = (value) => {
+  if (typeof value !== "string" || !OBJECT_ID_REGEX.test(value)) {
+    return null;
+  }
+  return new mongoose.Types.ObjectId(value);
+};
+
+const toSafeWebhookString = (value) => {
+  if (typeof value !== "string") return "";
+  const trimmed = value.trim();
+  return SAFE_WEBHOOK_TOKEN_REGEX.test(trimmed) ? trimmed : "";
+};
 const RESERVATION_TTL_MS = 15 * 60 * 1000;
 const ALLOWED_STATUS_TRANSITIONS = {
   created: ["confirmed"],
@@ -519,18 +534,19 @@ exports.createCheckoutOrder = async (req, res) => {
 
 exports.verifyRazorpayPayment = async (req, res) => {
   try {
-    const {
-      orderId,
-      razorpay_order_id,
-      razorpay_payment_id,
-      razorpay_signature,
-    } = req.body;
+    const safeOrderId = toSafeObjectId(req.body?.orderId);
+    const razorpay_order_id =
+      typeof req.body?.razorpay_order_id === "string" ? req.body.razorpay_order_id : "";
+    const razorpay_payment_id =
+      typeof req.body?.razorpay_payment_id === "string" ? req.body.razorpay_payment_id : "";
+    const razorpay_signature =
+      typeof req.body?.razorpay_signature === "string" ? req.body.razorpay_signature : "";
 
-    if (!orderId || !OBJECT_ID_REGEX.test(orderId)) {
+    if (!safeOrderId) {
       return res.status(400).json({ message: "Valid order ID is required" });
     }
 
-    const order = await Order.findById(orderId);
+    const order = await Order.findById(safeOrderId);
     if (!order) {
       return res.status(404).json({ message: "Order not found" });
     }
@@ -580,14 +596,14 @@ exports.verifyRazorpayPayment = async (req, res) => {
 
 exports.cancelPendingOrder = async (req, res) => {
   try {
-    const { orderId } = req.body;
-    if (!orderId || !OBJECT_ID_REGEX.test(orderId)) {
+    const safeOrderId = toSafeObjectId(req.body?.orderId);
+    if (!safeOrderId) {
       return res.status(400).json({ message: "Valid order ID is required" });
     }
 
     const cancelledOrder = await runInTransaction(async (session) => {
       const order = await Order.findOneAndUpdate(
-        { _id: orderId, buyer: req.user._id, paymentStatus: "pending" },
+        { _id: { $eq: safeOrderId }, buyer: req.user._id, paymentStatus: "pending" },
         {
           $set: {
             paymentStatus: "failed",
@@ -639,19 +655,28 @@ exports.handleRazorpayWebhook = async (req, res) => {
     }
 
     const event = JSON.parse(rawBody.toString("utf8"));
-    const eventType = event.event;
-    const paymentEntity = event.payload?.payment?.entity;
-    const refundEntity = event.payload?.refund?.entity;
-    const rzpOrderId =
-      paymentEntity?.order_id || event.payload?.order?.entity?.id;
-    const rzpPaymentId = paymentEntity?.id || refundEntity?.payment_id;
+    const eventType = toSafeWebhookString(event?.event);
+    const paymentEntity = event?.payload?.payment?.entity;
+    const refundEntity = event?.payload?.refund?.entity;
+    const rzpOrderId = toSafeWebhookString(
+      paymentEntity?.order_id || event?.payload?.order?.entity?.id
+    );
+    const rzpPaymentId = toSafeWebhookString(
+      paymentEntity?.id || refundEntity?.payment_id
+    );
+    const rzpRefundId = toSafeWebhookString(refundEntity?.id);
     const eventId =
-      req.headers["x-razorpay-event-id"] ||
-      `${eventType}:${rzpOrderId || ""}:${rzpPaymentId || refundEntity?.id || ""}`;
+      toSafeWebhookString(req.headers["x-razorpay-event-id"]) ||
+      toSafeWebhookString(`${eventType}:${rzpOrderId}:${rzpPaymentId || rzpRefundId}`);
+
+    if (!eventId) {
+      return res.status(400).json({ message: "Invalid webhook event payload" });
+    }
 
     // Idempotency check
+    let createdWebhookEvent = null;
     try {
-      await WebhookEvent.create({
+      createdWebhookEvent = await WebhookEvent.create({
         eventId,
         eventType,
         razorpayOrderId: rzpOrderId,
@@ -668,7 +693,7 @@ exports.handleRazorpayWebhook = async (req, res) => {
       (eventType === "payment.captured" || eventType === "order.paid") &&
       rzpOrderId
     ) {
-      const order = await Order.findOne({ razorpayOrderId: rzpOrderId });
+      const order = await Order.findOne({ razorpayOrderId: { $eq: rzpOrderId } });
       if (order && order.paymentStatus === "pending") {
         await finalizePaidOrder(order._id, {
           razorpayPaymentId: rzpPaymentId,
@@ -686,7 +711,10 @@ exports.handleRazorpayWebhook = async (req, res) => {
             },
           });
         } catch (refundErr) {
-          await WebhookEvent.deleteOne({ eventId }).catch(() => {});
+          const deleteFilter = createdWebhookEvent?._id
+            ? { _id: { $eq: createdWebhookEvent._id } }
+            : { eventId: { $eq: eventId } };
+          await WebhookEvent.deleteOne(deleteFilter).catch(() => {});
           throw refundErr;
         }
 
@@ -715,7 +743,7 @@ exports.handleRazorpayWebhook = async (req, res) => {
     } else if (eventType === "payment.failed" && rzpOrderId) {
       await runInTransaction(async (session) => {
         const order = await Order.findOneAndUpdate(
-          { razorpayOrderId: rzpOrderId, paymentStatus: "pending" },
+          { razorpayOrderId: { $eq: rzpOrderId }, paymentStatus: "pending" },
           {
             $set: {
               paymentStatus: "failed",
@@ -742,15 +770,15 @@ exports.handleRazorpayWebhook = async (req, res) => {
       });
     } else if (eventType === "refund.processed" && (rzpPaymentId || rzpOrderId)) {
       const lookup = rzpPaymentId
-        ? { razorpayPaymentId: rzpPaymentId }
-        : { razorpayOrderId: rzpOrderId };
+        ? { razorpayPaymentId: { $eq: rzpPaymentId } }
+        : { razorpayOrderId: { $eq: rzpOrderId } };
       await Order.updateOne(
         { ...lookup, paymentStatus: { $ne: "refunded" } },
         {
           $set: {
             paymentStatus: "refunded",
             orderStatus: "cancelled",
-            razorpayRefundId: refundEntity?.id,
+            razorpayRefundId: rzpRefundId || undefined,
             refundedAt: new Date(),
           },
         }

@@ -13,6 +13,7 @@ const transporter = require("../utils/mailer");
 const razorpayService = require("../services/razorpayService");
 const {
   createCheckoutOrder,
+  cancelPendingOrder,
   finalizePaidOrder,
   handleRazorpayWebhook,
   updateOrderStatus,
@@ -559,5 +560,28 @@ test("handleSwapOrRedeem creates a paid Order record and omits buyer email", asy
     Cart.updateOne = originalCartUpdateOne;
     Notification.create = originalNotifCreate;
     transporter.sendMail = originalSendMail;
+  }
+});
+
+test("cancelPendingOrder rejects non-string NoSQL operator payloads with 400", async () => {
+  const originalFindOneAndUpdate = Order.findOneAndUpdate;
+  let dbCalled = false;
+  Order.findOneAndUpdate = async () => {
+    dbCalled = true;
+    return null;
+  };
+
+  try {
+    const res = createMockRes();
+    await cancelPendingOrder(
+      { user: { _id: "507f1f77bcf86cd799439011" }, body: { orderId: { $ne: null } } },
+      res
+    );
+
+    assert.equal(res.statusCode, 400);
+    assert.equal(dbCalled, false);
+    assert.match(res.body.message, /Valid order ID is required/i);
+  } finally {
+    Order.findOneAndUpdate = originalFindOneAndUpdate;
   }
 });

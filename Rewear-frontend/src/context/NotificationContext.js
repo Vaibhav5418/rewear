@@ -11,6 +11,26 @@ import { useAuth } from "./AuthContext";
 import { useToast } from "./ToastContext";
 
 const NotificationContext = createContext(null);
+const SAFE_TICKET_REGEX = /^[a-zA-Z0-9_-]{8,128}$/;
+
+function buildValidatedStreamUrl(baseUrl, rawTicket) {
+  if (typeof rawTicket !== "string" || !SAFE_TICKET_REGEX.test(rawTicket)) {
+    return null;
+  }
+  try {
+    const originBase =
+      typeof window !== "undefined" ? window.location.origin : "http://localhost";
+    const normalizedBase = String(baseUrl || "").replace(/\/+$/, "");
+    const streamUrl = new URL(`${normalizedBase}/notifications/stream`, originBase);
+    if (streamUrl.protocol !== "http:" && streamUrl.protocol !== "https:") {
+      return null;
+    }
+    streamUrl.searchParams.set("ticket", rawTicket);
+    return streamUrl.toString();
+  } catch {
+    return null;
+  }
+}
 
 export function NotificationProvider({ children }) {
   const { isAuthenticated } = useAuth();
@@ -47,11 +67,10 @@ export function NotificationProvider({ children }) {
     const connectStream = async () => {
       try {
         const res = await api.post("/notifications/stream-ticket");
-        const ticket = res.data?.ticket;
-        if (cancelled || !ticket) return;
+        const streamUrl = buildValidatedStreamUrl(API_BASE_URL, res.data?.ticket);
+        if (cancelled || !streamUrl) return;
 
-        const url = `${API_BASE_URL}/notifications/stream?ticket=${encodeURIComponent(ticket)}`;
-        source = new EventSource(url);
+        source = new EventSource(streamUrl);
 
         source.addEventListener("notification", (event) => {
           try {

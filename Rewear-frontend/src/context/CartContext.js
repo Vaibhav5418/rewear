@@ -11,6 +11,14 @@ import { useAuth } from "./AuthContext";
 import { useToast } from "./ToastContext";
 
 const CartContext = createContext(null);
+const SAFE_ITEM_ID_REGEX = /^[a-fA-F0-9]{24}$|^[a-zA-Z0-9_-]{1,64}$/;
+
+function sanitizeItemId(itemId) {
+  if (typeof itemId !== "string" && typeof itemId !== "number") return null;
+  const normalized = String(itemId).trim();
+  if (!SAFE_ITEM_ID_REGEX.test(normalized)) return null;
+  return encodeURIComponent(normalized);
+}
 
 export function CartProvider({ children }) {
   const { isAuthenticated } = useAuth();
@@ -52,7 +60,13 @@ export function CartProvider({ children }) {
 
   const idSet = useMemo(() => new Set(itemIds), [itemIds]);
 
-  const inCart = useCallback((itemId) => idSet.has(String(itemId)), [idSet]);
+  const inCart = useCallback(
+    (itemId) => {
+      const safeId = sanitizeItemId(itemId);
+      return safeId ? idSet.has(safeId) : false;
+    },
+    [idSet]
+  );
 
   const addToCart = useCallback(
     async (itemId) => {
@@ -61,8 +75,14 @@ export function CartProvider({ children }) {
         return false;
       }
 
+      const safeItemId = sanitizeItemId(itemId);
+      if (!safeItemId) {
+        toast.error("Invalid item identifier.");
+        return false;
+      }
+
       try {
-        const res = await api.post(`/cart/${itemId}`);
+        const res = await api.post(`/cart/${safeItemId}`);
         if (res.data?.alreadyAdded) {
           toast.info("This piece is already in your bag.");
           return true;
@@ -81,8 +101,14 @@ export function CartProvider({ children }) {
   const removeFromCart = useCallback(
     async (itemId) => {
       if (!isAuthenticated) return;
+      const safeItemId = sanitizeItemId(itemId);
+      if (!safeItemId) {
+        toast.error("Invalid item identifier.");
+        return;
+      }
+
       try {
-        const res = await api.delete(`/cart/${itemId}`);
+        const res = await api.delete(`/cart/${safeItemId}`);
         applyCartPayload(res.data);
         toast.info("Removed from bag.");
       } catch (err) {
