@@ -6,14 +6,39 @@ const WebhookEvent = require("../models/WebhookEvent");
 const transporter = require("../utils/mailer");
 const { notifyUser } = require("../services/notificationService");
 const { deleteCacheByPrefix } = require("../utils/cache");
-const {
-  createRazorpayOrder,
-  verifyPaymentSignature,
-  verifyWebhookSignature,
-} = require("../services/razorpayService");
+const { runInTransaction } = require("../utils/dbTransaction");
+const razorpayService = require("../services/razorpayService");
 
 const OBJECT_ID_REGEX = /^[0-9a-fA-F]{24}$/;
 const RESERVATION_TTL_MS = 15 * 60 * 1000;
+const ALLOWED_STATUS_TRANSITIONS = {
+  created: ["confirmed"],
+  confirmed: ["shipped"],
+  shipped: ["delivered"],
+  delivered: [],
+  cancelled: [],
+};
+
+const sessionOpts = (session, extra = {}) =>
+  session ? { ...extra, session } : extra;
+
+const createOrderDoc = async (doc, session) => {
+  if (session) {
+    const created = await Order.create([doc], { session });
+    return created[0];
+  }
+  return Order.create(doc);
+};
+
+const deriveAggregateOrderStatus = (items = [], fallback = "confirmed") => {
+  if (!Array.isArray(items) || items.length === 0) return fallback;
+  const statuses = items.map((line) => line.itemStatus || fallback);
+  if (statuses.every((s) => s === "cancelled")) return "cancelled";
+  if (statuses.every((s) => s === "delivered")) return "delivered";
+  if (statuses.some((s) => s === "shipped" || s === "delivered")) return "shipped";
+  if (statuses.some((s) => s === "confirmed")) return "confirmed";
+  return fallback;
+};
 
 const validateShippingAddress = (addr) => {
   if (!addr || typeof addr !== "object") return "Shipping address is required";
@@ -41,25 +66,63 @@ const releaseStaleReservations = async () => {
   });
 
   for (const expired of expiredOrders) {
-    const updated = await Order.findOneAndUpdate(
-      { _id: expired._id, paymentStatus: "pending" },
-      { $set: { paymentStatus: "failed", orderStatus: "cancelled" } },
-      { new: true }
-    );
-    if (!updated) continue;
-
-    const itemIds = updated.items.map((entry) => entry.item);
-    await Item.updateMany(
-      { _id: { $in: itemIds }, status: "reserved" },
-      { $set: { status: "available" } }
-    );
-
-    if (updated.walletApplied > 0) {
-      await User.updateOne(
-        { _id: updated.buyer },
-        { $inc: { points: updated.walletApplied } }
+    await runInTransaction(async (session) => {
+      const updated = await Order.findOneAndUpdate(
+        { _id: expired._id, paymentStatus: "pending" },
+        {
+          $set: {
+            paymentStatus: "failed",
+            orderStatus: "cancelled",
+            "items.$[].itemStatus": "cancelled",
+          },
+        },
+        sessionOpts(session, { new: true })
       );
+      if (!updated) return;
+
+      const itemIds = updated.items.map((entry) => entry.item);
+      await Item.updateMany(
+        { _id: { $in: itemIds }, status: "reserved" },
+        { $set: { status: "available" } },
+        ...(session ? [{ session }] : [])
+      );
+
+      if (updated.walletApplied > 0) {
+        await User.updateOne(
+          { _id: updated.buyer },
+          { $inc: { points: updated.walletApplied } },
+          ...(session ? [{ session }] : [])
+        );
+      }
+    });
+  }
+};
+exports.releaseStaleReservations = releaseStaleReservations;
+
+let sweeperTimer = null;
+let isSweeping = false;
+
+exports.startReservationSweeper = (intervalMs = 60 * 1000) => {
+  if (sweeperTimer) return sweeperTimer;
+  sweeperTimer = setInterval(async () => {
+    if (isSweeping) return;
+    isSweeping = true;
+    try {
+      await releaseStaleReservations();
+    } catch (err) {
+      console.error("Background reservation sweep error:", err.message);
+    } finally {
+      isSweeping = false;
     }
+  }, intervalMs);
+  sweeperTimer.unref?.();
+  return sweeperTimer;
+};
+
+exports.stopReservationSweeper = () => {
+  if (sweeperTimer) {
+    clearInterval(sweeperTimer);
+    sweeperTimer = null;
   }
 };
 
@@ -101,47 +164,61 @@ const notifySellersForOrder = async (order, buyer) => {
 };
 
 const finalizePaidOrder = async (orderId, paymentDetails = {}) => {
-  const order = await Order.findOneAndUpdate(
-    { _id: orderId, paymentStatus: "pending" },
-    {
-      $set: {
-        paymentStatus: "paid",
-        orderStatus: "confirmed",
-        razorpayPaymentId: paymentDetails.razorpayPaymentId || undefined,
-        razorpaySignature: paymentDetails.razorpaySignature || undefined,
-        paidAt: new Date(),
+  const { order, creditsBySeller } = await runInTransaction(async (session) => {
+    const updatedOrder = await Order.findOneAndUpdate(
+      { _id: orderId, paymentStatus: "pending" },
+      {
+        $set: {
+          paymentStatus: "paid",
+          orderStatus: "confirmed",
+          "items.$[].itemStatus": "confirmed",
+          razorpayPaymentId: paymentDetails.razorpayPaymentId || undefined,
+          razorpaySignature: paymentDetails.razorpaySignature || undefined,
+          paidAt: new Date(),
+        },
       },
-    },
-    { new: true }
-  );
+      sessionOpts(session, { new: true })
+    );
+
+    if (!updatedOrder) {
+      return { order: null, creditsBySeller: new Map() };
+    }
+
+    const itemIds = updatedOrder.items.map((entry) => entry.item);
+    await Item.updateMany(
+      { _id: { $in: itemIds } },
+      { $set: { status: "sold" } },
+      ...(session ? [{ session }] : [])
+    );
+
+    const credits = new Map();
+    for (const line of updatedOrder.items) {
+      const key = line.seller.toString();
+      credits.set(key, (credits.get(key) || 0) + line.price);
+    }
+
+    for (const [sellerId, amount] of credits.entries()) {
+      await User.updateOne(
+        { _id: sellerId },
+        { $inc: { points: amount } },
+        ...(session ? [{ session }] : [])
+      );
+    }
+
+    await Cart.updateOne(
+      { user: updatedOrder.buyer },
+      { $pull: { items: { item: { $in: itemIds } } } },
+      ...(session ? [{ session }] : [])
+    );
+
+    return { order: updatedOrder, creditsBySeller: credits };
+  });
 
   if (!order) {
     return Order.findById(orderId);
   }
 
-  const itemIds = order.items.map((entry) => entry.item);
-  await Item.updateMany(
-    { _id: { $in: itemIds } },
-    { $set: { status: "sold" } }
-  );
-
-  // Credit each seller's wallet balance once
-  const creditsBySeller = new Map();
-  for (const line of order.items) {
-    const key = line.seller.toString();
-    creditsBySeller.set(key, (creditsBySeller.get(key) || 0) + line.price);
-  }
-
-  await Promise.all([
-    ...Array.from(creditsBySeller.entries()).map(([sellerId, amount]) =>
-      User.updateOne({ _id: sellerId }, { $inc: { points: amount } })
-    ),
-    Cart.updateOne(
-      { user: order.buyer },
-      { $pull: { items: { item: { $in: itemIds } } } }
-    ),
-    deleteCacheByPrefix("catalog:"),
-  ]);
+  await deleteCacheByPrefix("catalog:");
 
   const buyer = await User.findById(order.buyer).select("name email");
   notifySellersForOrder(order, buyer).catch(() => {});
@@ -158,6 +235,7 @@ const finalizePaidOrder = async (orderId, paymentDetails = {}) => {
 
   return order;
 };
+exports.finalizePaidOrder = finalizePaidOrder;
 
 exports.createCheckoutOrder = async (req, res) => {
   const userId = req.user._id;
@@ -240,35 +318,13 @@ exports.createCheckoutOrder = async (req, res) => {
   try {
     const subtotal = lockedItems.reduce((sum, item) => sum + (item.points || 0), 0);
 
+    let candidateWallet = 0;
     if (useWallet) {
       const buyer = await User.findById(userId).select("points");
-      const candidateWallet = Math.min(buyer?.points || 0, subtotal);
-      if (candidateWallet > 0) {
-        const deductedBuyer = await User.findOneAndUpdate(
-          { _id: userId, points: { $gte: candidateWallet } },
-          { $inc: { points: -candidateWallet } },
-          { new: true }
-        );
-        if (!deductedBuyer) {
-          await rollbackLockedItems(0);
-          return res.status(409).json({
-            message: "Wallet balance changed during checkout. Please try again.",
-          });
-        }
-        walletApplied = candidateWallet;
-      }
+      candidateWallet = Math.min(buyer?.points || 0, subtotal);
     }
 
-    const amountDue = subtotal - walletApplied;
-    const orderLines = lockedItems.map((item) => ({
-      item: item._id,
-      seller: item.uploader,
-      title: item.title,
-      price: item.points,
-      imageUrl: (Array.isArray(item.images) && item.images[0]) || item.imageUrl || "",
-      size: item.size || "",
-    }));
-
+    const amountDue = subtotal - candidateWallet;
     const cleanAddress = {
       fullName: shippingAddress.fullName.trim(),
       phone: shippingAddress.phone.trim(),
@@ -279,31 +335,109 @@ exports.createCheckoutOrder = async (req, res) => {
       postalCode: shippingAddress.postalCode.trim(),
     };
 
-    // Case 1: Fully covered by wallet
+    // Case 1: Fully covered by wallet (executed atomically inside a transaction)
     if (amountDue === 0) {
-      const order = await Order.create({
-        buyer: userId,
-        items: orderLines,
-        shippingAddress: cleanAddress,
-        subtotal,
-        walletApplied,
-        amountDue: 0,
-        paymentMethod: "wallet",
-        paymentStatus: "pending",
-        orderStatus: "created",
+      const orderLines = lockedItems.map((item) => ({
+        item: item._id,
+        seller: item.uploader,
+        title: item.title,
+        price: item.points,
+        imageUrl: (Array.isArray(item.images) && item.images[0]) || item.imageUrl || "",
+        size: item.size || "",
+        itemStatus: "confirmed",
+      }));
+
+      let createdOrder = null;
+      let creditsBySeller = new Map();
+      let walletConflict = false;
+
+      await runInTransaction(async (session) => {
+        if (candidateWallet > 0) {
+          const deductedBuyer = await User.findOneAndUpdate(
+            { _id: userId, points: { $gte: candidateWallet } },
+            { $inc: { points: -candidateWallet } },
+            sessionOpts(session, { new: true })
+          );
+          if (!deductedBuyer) {
+            walletConflict = true;
+            return;
+          }
+          walletApplied = candidateWallet;
+        }
+
+        createdOrder = await createOrderDoc(
+          {
+            buyer: userId,
+            items: orderLines,
+            shippingAddress: cleanAddress,
+            subtotal,
+            walletApplied: candidateWallet,
+            amountDue: 0,
+            paymentMethod: "wallet",
+            paymentStatus: "paid",
+            orderStatus: "confirmed",
+            paidAt: new Date(),
+          },
+          session
+        );
+
+        const itemIds = lockedItems.map((i) => i._id);
+        await Item.updateMany(
+          { _id: { $in: itemIds } },
+          { $set: { status: "sold" } },
+          ...(session ? [{ session }] : [])
+        );
+
+        creditsBySeller = new Map();
+        for (const line of orderLines) {
+          const key = line.seller.toString();
+          creditsBySeller.set(key, (creditsBySeller.get(key) || 0) + line.price);
+        }
+        for (const [sellerId, amount] of creditsBySeller.entries()) {
+          await User.updateOne(
+            { _id: sellerId },
+            { $inc: { points: amount } },
+            ...(session ? [{ session }] : [])
+          );
+        }
+
+        await Cart.updateOne(
+          { user: userId },
+          { $pull: { items: { item: { $in: itemIds } } } },
+          ...(session ? [{ session }] : [])
+        );
       });
 
-      const finalized = await finalizePaidOrder(order._id);
+      if (walletConflict) {
+        await rollbackLockedItems(0);
+        return res.status(409).json({
+          message: "Wallet balance changed during checkout. Please try again.",
+        });
+      }
+
+      await deleteCacheByPrefix("catalog:");
+      const buyer = await User.findById(userId).select("name email");
+      notifySellersForOrder(createdOrder, buyer).catch(() => {});
+      for (const sellerId of creditsBySeller.keys()) {
+        notifyUser({
+          userId: sellerId,
+          type: "order",
+          title: "You made a sale!",
+          body: `Order #${createdOrder._id.toString().slice(-6)} confirmed. Rs. ${creditsBySeller.get(sellerId)} credited.`,
+          link: "/orders",
+        });
+      }
+
       return res.status(201).json({
         message: "Order confirmed with ReWear wallet!",
         paid: true,
-        order: finalized,
+        order: createdOrder,
       });
     }
 
-    // Case 2: Razorpay order required
+    // Case 2: Razorpay order required (external HTTP call runs outside DB transaction)
     const amountPaise = Math.round(amountDue * 100);
-    const rzpOrder = await createRazorpayOrder({
+    const rzpOrder = await razorpayService.createRazorpayOrder({
       amountPaise,
       receipt: `rewear_${Date.now()}`,
       notes: {
@@ -312,29 +446,67 @@ exports.createCheckoutOrder = async (req, res) => {
       },
     });
 
-    const order = await Order.create({
-      buyer: userId,
-      items: orderLines,
-      shippingAddress: cleanAddress,
-      subtotal,
-      walletApplied,
-      amountDue,
-      paymentMethod: walletApplied > 0 ? "hybrid" : "razorpay",
-      paymentStatus: "pending",
-      orderStatus: "created",
-      razorpayOrderId: rzpOrder.id,
-      reservationExpiresAt: new Date(Date.now() + RESERVATION_TTL_MS),
+    const orderLines = lockedItems.map((item) => ({
+      item: item._id,
+      seller: item.uploader,
+      title: item.title,
+      price: item.points,
+      imageUrl: (Array.isArray(item.images) && item.images[0]) || item.imageUrl || "",
+      size: item.size || "",
+      itemStatus: "created",
+    }));
+
+    let pendingOrder = null;
+    let walletConflict = false;
+
+    await runInTransaction(async (session) => {
+      if (candidateWallet > 0) {
+        const deductedBuyer = await User.findOneAndUpdate(
+          { _id: userId, points: { $gte: candidateWallet } },
+          { $inc: { points: -candidateWallet } },
+          sessionOpts(session, { new: true })
+        );
+        if (!deductedBuyer) {
+          walletConflict = true;
+          return;
+        }
+        walletApplied = candidateWallet;
+      }
+
+      pendingOrder = await createOrderDoc(
+        {
+          buyer: userId,
+          items: orderLines,
+          shippingAddress: cleanAddress,
+          subtotal,
+          walletApplied: candidateWallet,
+          amountDue,
+          paymentMethod: candidateWallet > 0 ? "hybrid" : "razorpay",
+          paymentStatus: "pending",
+          orderStatus: "created",
+          razorpayOrderId: rzpOrder.id,
+          reservationExpiresAt: new Date(Date.now() + RESERVATION_TTL_MS),
+        },
+        session
+      );
     });
+
+    if (walletConflict) {
+      await rollbackLockedItems(0);
+      return res.status(409).json({
+        message: "Wallet balance changed during checkout. Please try again.",
+      });
+    }
 
     return res.status(201).json({
       message: "Checkout initialized",
       paid: false,
-      orderId: order._id,
+      orderId: pendingOrder._id,
       razorpayKeyId: process.env.RAZORPAY_KEY_ID,
       razorpayOrderId: rzpOrder.id,
       amountPaise,
       currency: "INR",
-      order,
+      order: pendingOrder,
     });
   } catch (err) {
     await rollbackLockedItems(walletApplied);
@@ -375,7 +547,7 @@ exports.verifyRazorpayPayment = async (req, res) => {
       return res.status(400).json({ message: "Razorpay order mismatch" });
     }
 
-    const valid = verifyPaymentSignature({
+    const valid = razorpayService.verifyPaymentSignature({
       razorpayOrderId: razorpay_order_id,
       razorpayPaymentId: razorpay_payment_id,
       razorpaySignature: razorpay_signature,
@@ -383,6 +555,12 @@ exports.verifyRazorpayPayment = async (req, res) => {
 
     if (!valid) {
       return res.status(400).json({ message: "Invalid payment signature" });
+    }
+
+    if (order.paymentStatus === "failed") {
+      return res.status(409).json({
+        message: "Reservation expired or cancelled. Any captured charge will be refunded automatically.",
+      });
     }
 
     const finalized = await finalizePaidOrder(order._id, {
@@ -407,27 +585,41 @@ exports.cancelPendingOrder = async (req, res) => {
       return res.status(400).json({ message: "Valid order ID is required" });
     }
 
-    const order = await Order.findOneAndUpdate(
-      { _id: orderId, buyer: req.user._id, paymentStatus: "pending" },
-      { $set: { paymentStatus: "failed", orderStatus: "cancelled" } },
-      { new: true }
-    );
-
-    if (!order) {
-      return res.status(404).json({ message: "Pending order not found" });
-    }
-
-    const itemIds = order.items.map((entry) => entry.item);
-    await Item.updateMany(
-      { _id: { $in: itemIds }, status: "reserved" },
-      { $set: { status: "available" } }
-    );
-
-    if (order.walletApplied > 0) {
-      await User.updateOne(
-        { _id: req.user._id },
-        { $inc: { points: order.walletApplied } }
+    const cancelledOrder = await runInTransaction(async (session) => {
+      const order = await Order.findOneAndUpdate(
+        { _id: orderId, buyer: req.user._id, paymentStatus: "pending" },
+        {
+          $set: {
+            paymentStatus: "failed",
+            orderStatus: "cancelled",
+            "items.$[].itemStatus": "cancelled",
+          },
+        },
+        sessionOpts(session, { new: true })
       );
+
+      if (!order) return null;
+
+      const itemIds = order.items.map((entry) => entry.item);
+      await Item.updateMany(
+        { _id: { $in: itemIds }, status: "reserved" },
+        { $set: { status: "available" } },
+        ...(session ? [{ session }] : [])
+      );
+
+      if (order.walletApplied > 0) {
+        await User.updateOne(
+          { _id: req.user._id },
+          { $inc: { points: order.walletApplied } },
+          ...(session ? [{ session }] : [])
+        );
+      }
+
+      return order;
+    });
+
+    if (!cancelledOrder) {
+      return res.status(404).json({ message: "Pending order not found" });
     }
 
     res.json({ message: "Order cancelled and reservation released" });
@@ -442,19 +634,20 @@ exports.handleRazorpayWebhook = async (req, res) => {
     const signature = req.headers["x-razorpay-signature"];
     const rawBody = req.body;
 
-    if (!verifyWebhookSignature(rawBody, signature)) {
+    if (!razorpayService.verifyWebhookSignature(rawBody, signature)) {
       return res.status(400).json({ message: "Invalid webhook signature" });
     }
 
     const event = JSON.parse(rawBody.toString("utf8"));
     const eventType = event.event;
     const paymentEntity = event.payload?.payment?.entity;
+    const refundEntity = event.payload?.refund?.entity;
     const rzpOrderId =
       paymentEntity?.order_id || event.payload?.order?.entity?.id;
-    const rzpPaymentId = paymentEntity?.id;
+    const rzpPaymentId = paymentEntity?.id || refundEntity?.payment_id;
     const eventId =
       req.headers["x-razorpay-event-id"] ||
-      `${eventType}:${rzpOrderId || ""}:${rzpPaymentId || ""}`;
+      `${eventType}:${rzpOrderId || ""}:${rzpPaymentId || refundEntity?.id || ""}`;
 
     // Idempotency check
     try {
@@ -480,25 +673,88 @@ exports.handleRazorpayWebhook = async (req, res) => {
         await finalizePaidOrder(order._id, {
           razorpayPaymentId: rzpPaymentId,
         });
+      } else if (order && order.paymentStatus === "failed" && rzpPaymentId) {
+        // Late capture on an expired/cancelled order: trigger automatic refund
+        let refund;
+        try {
+          refund = await razorpayService.createRazorpayRefund({
+            razorpayPaymentId: rzpPaymentId,
+            amountPaise: paymentEntity?.amount,
+            notes: {
+              orderId: order._id.toString(),
+              reason: "late_capture_after_reservation_expiry",
+            },
+          });
+        } catch (refundErr) {
+          await WebhookEvent.deleteOne({ eventId }).catch(() => {});
+          throw refundErr;
+        }
+
+        await Order.updateOne(
+          { _id: order._id, paymentStatus: "failed" },
+          {
+            $set: {
+              paymentStatus: "refunded",
+              orderStatus: "cancelled",
+              razorpayPaymentId: rzpPaymentId,
+              razorpayRefundId: refund?.id,
+              refundedAt: new Date(),
+              refundReason: "Late payment captured after reservation expired",
+            },
+          }
+        );
+
+        notifyUser({
+          userId: order.buyer,
+          type: "order",
+          title: "Automatic refund initiated",
+          body: `Your reservation for order #${order._id.toString().slice(-6)} expired before payment settled. A refund has been initiated.`,
+          link: "/orders",
+        });
       }
     } else if (eventType === "payment.failed" && rzpOrderId) {
-      const order = await Order.findOneAndUpdate(
-        { razorpayOrderId: rzpOrderId, paymentStatus: "pending" },
-        { $set: { paymentStatus: "failed", orderStatus: "cancelled" } },
-        { new: true }
-      );
-      if (order) {
-        await Item.updateMany(
-          { _id: { $in: order.items.map((l) => l.item) }, status: "reserved" },
-          { $set: { status: "available" } }
+      await runInTransaction(async (session) => {
+        const order = await Order.findOneAndUpdate(
+          { razorpayOrderId: rzpOrderId, paymentStatus: "pending" },
+          {
+            $set: {
+              paymentStatus: "failed",
+              orderStatus: "cancelled",
+              "items.$[].itemStatus": "cancelled",
+            },
+          },
+          sessionOpts(session, { new: true })
         );
-        if (order.walletApplied > 0) {
-          await User.updateOne(
-            { _id: order.buyer },
-            { $inc: { points: order.walletApplied } }
+        if (order) {
+          await Item.updateMany(
+            { _id: { $in: order.items.map((l) => l.item) }, status: "reserved" },
+            { $set: { status: "available" } },
+            ...(session ? [{ session }] : [])
           );
+          if (order.walletApplied > 0) {
+            await User.updateOne(
+              { _id: order.buyer },
+              { $inc: { points: order.walletApplied } },
+              ...(session ? [{ session }] : [])
+            );
+          }
         }
-      }
+      });
+    } else if (eventType === "refund.processed" && (rzpPaymentId || rzpOrderId)) {
+      const lookup = rzpPaymentId
+        ? { razorpayPaymentId: rzpPaymentId }
+        : { razorpayOrderId: rzpOrderId };
+      await Order.updateOne(
+        { ...lookup, paymentStatus: { $ne: "refunded" } },
+        {
+          $set: {
+            paymentStatus: "refunded",
+            orderStatus: "cancelled",
+            razorpayRefundId: refundEntity?.id,
+            refundedAt: new Date(),
+          },
+        }
+      );
     }
 
     res.json({ status: "ok" });
@@ -508,12 +764,133 @@ exports.handleRazorpayWebhook = async (req, res) => {
   }
 };
 
+exports.refundOrderByAdmin = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const reason = String(req.body?.reason || "Refund issued by admin").trim().slice(0, 300);
+
+    if (!OBJECT_ID_REGEX.test(id)) {
+      return res.status(400).json({ message: "Invalid order ID format" });
+    }
+
+    const existingOrder = await Order.findById(id);
+    if (!existingOrder) {
+      return res.status(404).json({ message: "Order not found" });
+    }
+
+    if (existingOrder.paymentStatus === "refunded") {
+      return res.status(400).json({ message: "Order is already refunded" });
+    }
+
+    if (existingOrder.paymentStatus !== "paid") {
+      return res.status(400).json({ message: "Only paid orders can be refunded" });
+    }
+
+    let rzpRefund = null;
+    if (existingOrder.amountDue > 0 && existingOrder.razorpayPaymentId) {
+      rzpRefund = await razorpayService.createRazorpayRefund({
+        razorpayPaymentId: existingOrder.razorpayPaymentId,
+        amountPaise: Math.round(existingOrder.amountDue * 100),
+        notes: { orderId: existingOrder._id.toString(), reason },
+      });
+    }
+
+    const refundedOrder = await runInTransaction(async (session) => {
+      const updated = await Order.findOneAndUpdate(
+        { _id: id, paymentStatus: "paid" },
+        {
+          $set: {
+            paymentStatus: "refunded",
+            orderStatus: "cancelled",
+            "items.$[].itemStatus": "cancelled",
+            razorpayRefundId: rzpRefund?.id,
+            refundReason: reason,
+            refundedAt: new Date(),
+          },
+        },
+        sessionOpts(session, { new: true })
+      );
+
+      if (!updated) return null;
+
+      const itemIds = updated.items.map((l) => l.item);
+      await Item.updateMany(
+        { _id: { $in: itemIds }, status: { $in: ["sold", "reserved"] } },
+        { $set: { status: "available" } },
+        ...(session ? [{ session }] : [])
+      );
+
+      if (updated.walletApplied > 0) {
+        await User.updateOne(
+          { _id: updated.buyer },
+          { $inc: { points: updated.walletApplied } },
+          ...(session ? [{ session }] : [])
+        );
+      }
+
+      const debitsBySeller = new Map();
+      for (const line of updated.items) {
+        const key = line.seller.toString();
+        debitsBySeller.set(key, (debitsBySeller.get(key) || 0) + line.price);
+      }
+      for (const [sellerId, amount] of debitsBySeller.entries()) {
+        await User.updateOne(
+          { _id: sellerId },
+          { $inc: { points: -amount } },
+          ...(session ? [{ session }] : [])
+        );
+      }
+
+      return updated;
+    });
+
+    if (!refundedOrder) {
+      return res.status(409).json({ message: "Order could not be refunded" });
+    }
+
+    await deleteCacheByPrefix("catalog:");
+
+    notifyUser({
+      userId: refundedOrder.buyer,
+      type: "order",
+      title: `Order #${refundedOrder._id.toString().slice(-6)} refunded`,
+      body: reason,
+      link: "/orders",
+    });
+
+    res.json({ message: "Order refunded successfully", order: refundedOrder });
+  } catch (err) {
+    console.error("Admin refund order error:", err);
+    res.status(err.statusCode || 500).json({
+      message: err.message || "Failed to refund order",
+    });
+  }
+};
+
 exports.getMyOrders = async (req, res) => {
   try {
-    const orders = await Order.find({ buyer: req.user._id })
-      .populate("items.seller", "name")
-      .sort({ createdAt: -1 });
-    res.json({ orders });
+    const page = Math.max(1, parseInt(req.query?.page, 10) || 1);
+    const limit = Math.min(50, Math.max(1, parseInt(req.query?.limit, 10) || 25));
+    const skip = (page - 1) * limit;
+
+    const query = { buyer: req.user._id };
+    const [orders, total] = await Promise.all([
+      Order.find(query)
+        .populate("items.seller", "name")
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit),
+      Order.countDocuments(query),
+    ]);
+    res.json({
+      orders,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      },
+    });
   } catch (err) {
     console.error("Get buyer orders error:", err);
     res.status(500).json({ message: "Failed to load your orders" });
@@ -522,13 +899,31 @@ exports.getMyOrders = async (req, res) => {
 
 exports.getMySales = async (req, res) => {
   try {
-    const sales = await Order.find({
+    const page = Math.max(1, parseInt(req.query?.page, 10) || 1);
+    const limit = Math.min(50, Math.max(1, parseInt(req.query?.limit, 10) || 25));
+    const skip = (page - 1) * limit;
+
+    const query = {
       "items.seller": req.user._id,
       paymentStatus: "paid",
-    })
-      .populate("buyer", "name")
-      .sort({ createdAt: -1 });
-    res.json({ sales });
+    };
+    const [sales, total] = await Promise.all([
+      Order.find(query)
+        .populate("buyer", "name")
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit),
+      Order.countDocuments(query),
+    ]);
+    res.json({
+      sales,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      },
+    });
   } catch (err) {
     console.error("Get seller sales error:", err);
     res.status(500).json({ message: "Failed to load your sales" });
@@ -538,10 +933,14 @@ exports.getMySales = async (req, res) => {
 exports.updateOrderStatus = async (req, res) => {
   try {
     const { id } = req.params;
-    const { orderStatus } = req.body;
+    const { orderStatus, itemId } = req.body;
 
     if (!OBJECT_ID_REGEX.test(id)) {
       return res.status(400).json({ message: "Invalid order ID format" });
+    }
+
+    if (itemId && !OBJECT_ID_REGEX.test(itemId)) {
+      return res.status(400).json({ message: "Invalid item ID format" });
     }
 
     const allowedStatuses = ["confirmed", "shipped", "delivered"];
@@ -554,10 +953,13 @@ exports.updateOrderStatus = async (req, res) => {
       return res.status(404).json({ message: "Order not found" });
     }
 
-    const isSeller = order.items.some(
-      (line) => line.seller.toString() === req.user._id.toString()
-    );
+    const userId = req.user._id.toString();
     const isAdmin = req.user.role === "admin";
+    const sellerLines = order.items.filter(
+      (line) => line.seller.toString() === userId
+    );
+    const isSeller = sellerLines.length > 0;
+
     if (!isSeller && !isAdmin) {
       return res.status(403).json({ message: "Not authorized to update this order" });
     }
@@ -566,14 +968,43 @@ exports.updateOrderStatus = async (req, res) => {
       return res.status(400).json({ message: "Cannot update fulfillment on unpaid order" });
     }
 
-    order.orderStatus = orderStatus;
+    const targetLines = itemId
+      ? order.items.filter((line) => line.item.toString() === itemId)
+      : isAdmin
+      ? order.items
+      : sellerLines;
+
+    if (targetLines.length === 0) {
+      return res.status(404).json({ message: "Matching order line item not found" });
+    }
+
+    if (!isAdmin && targetLines.some((line) => line.seller.toString() !== userId)) {
+      return res.status(403).json({
+        message: "Not authorized to update another seller's item",
+      });
+    }
+
+    for (const line of targetLines) {
+      const currentStatus = line.itemStatus || order.orderStatus || "confirmed";
+      const validNext = ALLOWED_STATUS_TRANSITIONS[currentStatus] || [];
+      if (!validNext.includes(orderStatus)) {
+        return res.status(400).json({
+          message: `Cannot transition item "${line.title}" from ${currentStatus} to ${orderStatus}`,
+        });
+      }
+    }
+
+    for (const line of targetLines) {
+      line.itemStatus = orderStatus;
+    }
+    order.orderStatus = deriveAggregateOrderStatus(order.items, orderStatus);
     await order.save();
 
     notifyUser({
       userId: order.buyer,
       type: "order",
       title: `Order #${order._id.toString().slice(-6)} ${orderStatus}`,
-      body: `Your order status was updated to ${orderStatus}.`,
+      body: `Fulfillment status updated to ${orderStatus}.`,
       link: "/orders",
     });
 

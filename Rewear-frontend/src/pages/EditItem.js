@@ -2,22 +2,40 @@ import React, { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import api, { getErrorMessage } from "../api/client";
 import ItemForm from "../components/ItemForm";
+import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 
 function EditItem() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const { user } = useAuth();
   const toast = useToast();
 
   const [item, setItem] = useState(null);
   const [loading, setLoading] = useState(true);
+
+  const currentUserId = user?._id || user?.id;
+  const isAdmin = user?.role === "admin";
 
   useEffect(() => {
     let isMounted = true;
     api
       .get(`/items/${id}`)
       .then((res) => {
-        if (isMounted) setItem(res.data);
+        if (!isMounted) return;
+        const loadedItem = res.data;
+        const uploaderId = loadedItem?.uploader?._id || loadedItem?.uploader;
+        if (
+          currentUserId &&
+          uploaderId &&
+          uploaderId.toString() !== currentUserId.toString() &&
+          !isAdmin
+        ) {
+          toast.error("You can only edit your own listings.");
+          navigate("/dashboard");
+          return;
+        }
+        setItem(loadedItem);
       })
       .catch((err) => {
         if (!isMounted) return;
@@ -31,7 +49,7 @@ function EditItem() {
     return () => {
       isMounted = false;
     };
-  }, [id, navigate, toast]);
+  }, [currentUserId, id, isAdmin, navigate, toast]);
 
   const handleUpdate = async ({ formData, keptImages, newFiles }) => {
     const payload = new FormData();
@@ -44,10 +62,14 @@ function EditItem() {
     newFiles.forEach((file) => payload.append("images", file));
 
     try {
-      await api.put(`/items/${id}`, payload, {
+      const res = await api.put(`/items/${id}`, payload, {
         headers: { "Content-Type": "multipart/form-data" },
       });
-      toast.success("Listing updated!");
+      if (res.data?.item && res.data.item.isApproved === false) {
+        toast.success("Listing updated and queued for moderation review.");
+      } else {
+        toast.success("Listing updated!");
+      }
       navigate("/dashboard");
     } catch (err) {
       const msg = getErrorMessage(err, "Failed to update listing.");

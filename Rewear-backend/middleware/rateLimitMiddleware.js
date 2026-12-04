@@ -12,7 +12,8 @@ const createRateLimiter = ({ windowMs = 60 * 1000, max = 60, message = "Too many
 
   return (req, res, next) => {
     const ip = req.ip || req.headers["x-forwarded-for"] || "unknown";
-    const key = `${ip}:${req.baseUrl || ""}`;
+    const routePath = req.route?.path || "";
+    const key = `${ip}:${req.baseUrl || ""}${routePath}`;
     const now = Date.now();
 
     let bucket = hits.get(key);

@@ -14,8 +14,14 @@ exports.errorHandler = (err, req, res, next) => {
     console.error("Unhandled server error:", err);
   }
 
+  const isProd = process.env.NODE_ENV === "production";
+  const safeMessage =
+    isProd && statusCode >= 500
+      ? "Internal server error"
+      : err.message || "Internal server error";
+
   res.status(statusCode).json({
-    message: err.message || "Internal server error",
+    message: safeMessage,
     ...(process.env.NODE_ENV === "development" && statusCode >= 500
       ? { stack: err.stack }
       : {}),

@@ -1,12 +1,14 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import api, { getErrorMessage } from "../api/client";
 import { useAuth } from "../context/AuthContext";
+import { useNotifications } from "../context/NotificationContext";
 import { useToast } from "../context/ToastContext";
 import { FALLBACK_ITEM_IMAGE, getImageUrl } from "../utils/image";
 
 function Messages() {
   const { user } = useAuth();
+  const { notifications } = useNotifications();
   const toast = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -22,6 +24,9 @@ function Messages() {
   const [draftText, setDraftText] = useState("");
   const [loadingThreads, setLoadingThreads] = useState(true);
   const [sending, setSending] = useState(false);
+
+  const lastMessageNotifRef = useRef(null);
+  const skipNextFetchRef = useRef(false);
 
   const currentUserId = user?._id || user?.id;
 
@@ -40,6 +45,24 @@ function Messages() {
     }
   }, [activeThreadKey, composeRecipientId, toast]);
 
+  const loadThreadMessages = useCallback(
+    async (threadKey) => {
+      if (!threadKey) {
+        setMessages([]);
+        return;
+      }
+      try {
+        const res = await api.get(
+          `/messages/thread/${encodeURIComponent(threadKey)}`
+        );
+        setMessages(res.data?.messages || []);
+      } catch (err) {
+        toast.error(getErrorMessage(err, "Unable to load conversation."));
+      }
+    },
+    [toast]
+  );
+
   useEffect(() => {
     loadThreads();
   }, [loadThreads]);
@@ -49,19 +72,25 @@ function Messages() {
       setMessages([]);
       return;
     }
+    if (skipNextFetchRef.current) {
+      skipNextFetchRef.current = false;
+      return;
+    }
+    loadThreadMessages(activeThreadKey);
+  }, [activeThreadKey, loadThreadMessages]);
 
-    let isMounted = true;
-    api
-      .get(`/messages/thread/${encodeURIComponent(activeThreadKey)}`)
-      .then((res) => {
-        if (isMounted) setMessages(res.data?.messages || []);
-      })
-      .catch(() => {});
+  useEffect(() => {
+    const latest = notifications[0];
+    if (!latest || latest.type !== "message") return;
+    const key = latest._id || `${latest.createdAt || ""}:${latest.title || ""}`;
+    if (lastMessageNotifRef.current === key) return;
+    lastMessageNotifRef.current = key;
 
-    return () => {
-      isMounted = false;
-    };
-  }, [activeThreadKey]);
+    loadThreads();
+    if (activeThreadKey) {
+      loadThreadMessages(activeThreadKey);
+    }
+  }, [notifications, activeThreadKey, loadThreads, loadThreadMessages]);
 
   const activeThreadMeta = threads.find((t) => t.threadKey === activeThreadKey);
 
@@ -89,6 +118,7 @@ function Messages() {
       setDraftText("");
       const newKey = res.data?.threadKey;
       if (newKey && newKey !== activeThreadKey) {
+        skipNextFetchRef.current = true;
         setActiveThreadKey(newKey);
         setSearchParams({ thread: newKey });
       }

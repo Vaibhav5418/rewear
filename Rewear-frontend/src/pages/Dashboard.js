@@ -4,6 +4,7 @@ import api, { getErrorMessage } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import { FALLBACK_ITEM_IMAGE, getImageUrl } from "../utils/image";
+import { evaluatePassword } from "../utils/password";
 
 function Dashboard() {
   const { user, logout, refreshUser } = useAuth();
@@ -19,6 +20,23 @@ function Dashboard() {
   const [editingProfile, setEditingProfile] = useState(false);
   const [profileForm, setProfileForm] = useState({ name: "", bio: "", location: "" });
   const [savingProfile, setSavingProfile] = useState(false);
+  const [confirmDeleteItem, setConfirmDeleteItem] = useState(null);
+  const [changingPassword, setChangingPassword] = useState(false);
+  const [passwordForm, setPasswordForm] = useState({
+    currentPassword: "",
+    newPassword: "",
+    confirmPassword: "",
+  });
+  const [savingPassword, setSavingPassword] = useState(false);
+
+  useEffect(() => {
+    if (!confirmDeleteItem) return;
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") setConfirmDeleteItem(null);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [confirmDeleteItem]);
 
   useEffect(() => {
     let isMounted = true;
@@ -105,6 +123,41 @@ function Dashboard() {
       toast.error(getErrorMessage(err, "Failed to delete listing."));
     } finally {
       setBusyItemId(null);
+      setConfirmDeleteItem(null);
+    }
+  };
+
+  const handleChangePassword = async (e) => {
+    e.preventDefault();
+    const { isStrong } = evaluatePassword(passwordForm.newPassword);
+    if (!isStrong) {
+      toast.error(
+        "New password must be at least 8 characters and include uppercase, lowercase, number, and special character."
+      );
+      return;
+    }
+    if (passwordForm.newPassword !== passwordForm.confirmPassword) {
+      toast.error("New password and confirmation do not match.");
+      return;
+    }
+
+    setSavingPassword(true);
+    try {
+      const res = await api.post("/auth/change-password", {
+        currentPassword: passwordForm.currentPassword,
+        newPassword: passwordForm.newPassword,
+      });
+      setPasswordForm({ currentPassword: "", newPassword: "", confirmPassword: "" });
+      setChangingPassword(false);
+      logout();
+      toast.success(
+        res.data?.message || "Password updated successfully. Please sign in again."
+      );
+      navigate("/login");
+    } catch (err) {
+      toast.error(getErrorMessage(err, "Failed to update password."));
+    } finally {
+      setSavingPassword(false);
     }
   };
 
@@ -187,10 +240,23 @@ function Dashboard() {
             </Link>
             <button
               type="button"
-              onClick={() => setEditingProfile((prev) => !prev)}
+              onClick={() => {
+                setEditingProfile((prev) => !prev);
+                setChangingPassword(false);
+              }}
               className="btn-secondary px-4 py-2.5 text-xs"
             >
               {editingProfile ? "Close Editor" : "Edit Profile"}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setChangingPassword((prev) => !prev);
+                setEditingProfile(false);
+              }}
+              className="btn-secondary px-4 py-2.5 text-xs"
+            >
+              {changingPassword ? "Close Password" : "Change Password"}
             </button>
             <Link to="/add-item" className="btn-primary px-5 py-2.5 text-xs">
               + List New Piece
@@ -217,10 +283,14 @@ function Dashboard() {
             className="mt-6 grid grid-cols-1 gap-4 rounded-2xl border border-stone-border bg-canvas p-5 sm:grid-cols-2"
           >
             <div>
-              <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-charcoal-soft">
+              <label
+                htmlFor="profile-name"
+                className="mb-1 block text-xs font-semibold uppercase tracking-wider text-charcoal-soft"
+              >
                 Display Name
               </label>
               <input
+                id="profile-name"
                 type="text"
                 value={profileForm.name}
                 onChange={(e) => setProfileForm((p) => ({ ...p, name: e.target.value }))}
@@ -230,10 +300,14 @@ function Dashboard() {
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-charcoal-soft">
+              <label
+                htmlFor="profile-location"
+                className="mb-1 block text-xs font-semibold uppercase tracking-wider text-charcoal-soft"
+              >
                 City / Location
               </label>
               <input
+                id="profile-location"
                 type="text"
                 value={profileForm.location}
                 onChange={(e) => setProfileForm((p) => ({ ...p, location: e.target.value }))}
@@ -243,10 +317,14 @@ function Dashboard() {
             </div>
 
             <div className="sm:col-span-2">
-              <label className="mb-1 block text-xs font-semibold uppercase tracking-wider text-charcoal-soft">
+              <label
+                htmlFor="profile-bio"
+                className="mb-1 block text-xs font-semibold uppercase tracking-wider text-charcoal-soft"
+              >
                 Seller Bio
               </label>
               <textarea
+                id="profile-bio"
                 rows={2}
                 value={profileForm.bio}
                 onChange={(e) => setProfileForm((p) => ({ ...p, bio: e.target.value }))}
@@ -270,6 +348,93 @@ function Dashboard() {
               >
                 {savingProfile ? "Saving..." : "Save Profile"}
               </button>
+            </div>
+          </form>
+        )}
+
+        {/* Inline Change Password Form */}
+        {changingPassword && (
+          <form
+            onSubmit={handleChangePassword}
+            className="mt-6 grid grid-cols-1 gap-4 rounded-2xl border border-stone-border bg-canvas p-5 sm:grid-cols-3"
+          >
+            <div>
+              <label
+                htmlFor="dashboard-current-password"
+                className="mb-1 block text-xs font-semibold uppercase tracking-wider text-charcoal-soft"
+              >
+                Current Password
+              </label>
+              <input
+                id="dashboard-current-password"
+                type="password"
+                value={passwordForm.currentPassword}
+                onChange={(e) =>
+                  setPasswordForm((p) => ({ ...p, currentPassword: e.target.value }))
+                }
+                required
+                className="input-editorial py-2.5"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="dashboard-new-password"
+                className="mb-1 block text-xs font-semibold uppercase tracking-wider text-charcoal-soft"
+              >
+                New Password
+              </label>
+              <input
+                id="dashboard-new-password"
+                type="password"
+                value={passwordForm.newPassword}
+                onChange={(e) =>
+                  setPasswordForm((p) => ({ ...p, newPassword: e.target.value }))
+                }
+                required
+                className="input-editorial py-2.5"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="dashboard-confirm-password"
+                className="mb-1 block text-xs font-semibold uppercase tracking-wider text-charcoal-soft"
+              >
+                Confirm New Password
+              </label>
+              <input
+                id="dashboard-confirm-password"
+                type="password"
+                value={passwordForm.confirmPassword}
+                onChange={(e) =>
+                  setPasswordForm((p) => ({ ...p, confirmPassword: e.target.value }))
+                }
+                required
+                className="input-editorial py-2.5"
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-2 sm:col-span-3">
+              <p className="text-xs text-charcoal-muted">
+                Updating your password signs out active sessions for security.
+              </p>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setChangingPassword(false)}
+                  className="btn-ghost text-xs"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingPassword}
+                  className="btn-primary px-5 py-2 text-xs"
+                >
+                  {savingPassword ? "Updating..." : "Update Password"}
+                </button>
+              </div>
             </div>
           </form>
         )}
@@ -479,7 +644,7 @@ function Dashboard() {
                         <button
                           type="button"
                           disabled={isBusy}
-                          onClick={() => handleDeleteItem(item)}
+                          onClick={() => setConfirmDeleteItem(item)}
                           className="ml-auto rounded-full border border-terracotta/30 px-3 py-1 text-[11px] font-semibold text-terracotta hover:bg-terracotta-tint disabled:opacity-50"
                         >
                           Delete
@@ -493,6 +658,46 @@ function Dashboard() {
           </div>
         )}
       </section>
+
+      {confirmDeleteItem && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-charcoal/40 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-listing-modal-title"
+        >
+          <div className="w-full max-w-md rounded-3xl border border-stone-border bg-white p-6 shadow-editorial-hover">
+            <h2
+              id="delete-listing-modal-title"
+              className="font-display text-xl font-bold text-charcoal"
+            >
+              Delete Listing?
+            </h2>
+            <p className="mt-2 text-sm text-charcoal-soft">
+              Are you sure you want to permanently remove{" "}
+              <strong className="text-charcoal">&ldquo;{confirmDeleteItem.title}&rdquo;</strong>{" "}
+              from your wardrobe? This action cannot be undone.
+            </p>
+            <div className="mt-6 flex justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteItem(null)}
+                className="btn-secondary px-4 py-2 text-xs"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={busyItemId === confirmDeleteItem._id}
+                onClick={() => handleDeleteItem(confirmDeleteItem)}
+                className="rounded-full bg-terracotta px-5 py-2 text-xs font-semibold text-white transition-colors hover:bg-terracotta/90 disabled:opacity-50"
+              >
+                {busyItemId === confirmDeleteItem._id ? "Deleting..." : "Confirm Delete"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

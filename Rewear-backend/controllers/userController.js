@@ -11,9 +11,9 @@ exports.getPublicProfile = async (req, res) => {
     }
 
     const seller = await User.findById(id).select(
-      "name bio location avatar ratingAvg ratingCount createdAt"
+      "name bio location avatar ratingAvg ratingCount isSuspended createdAt"
     );
-    if (!seller) {
+    if (!seller || seller.isSuspended) {
       return res.status(404).json({ message: "Seller not found" });
     }
 

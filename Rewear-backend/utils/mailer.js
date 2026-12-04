@@ -1,7 +1,4 @@
-// utils/mailer.js
 const nodemailer = require("nodemailer");
-require("dotenv").config(); // at the top
-
 
 const transporter = nodemailer.createTransport({
   service: "gmail",

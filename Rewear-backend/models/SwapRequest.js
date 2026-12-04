@@ -39,5 +39,9 @@ const swapRequestSchema = new mongoose.Schema(
 
 swapRequestSchema.index({ owner: 1, status: 1, createdAt: -1 });
 swapRequestSchema.index({ requester: 1, status: 1, createdAt: -1 });
+swapRequestSchema.index(
+  { requester: 1, requestedItem: 1, offeredItem: 1 },
+  { unique: true, partialFilterExpression: { status: "pending" } }
+);
 
 module.exports = mongoose.model("SwapRequest", swapRequestSchema);

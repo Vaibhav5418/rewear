@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { useCart } from "../context/CartContext";
@@ -23,7 +23,43 @@ function Navbar() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const notifContainerRef = useRef(null);
+  const profileContainerRef = useRef(null);
   const navigate = useNavigate();
+
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.key === "Escape") {
+        setNotifOpen(false);
+        setProfileMenuOpen(false);
+        setMobileMenuOpen(false);
+      }
+    };
+
+    const handlePointerDown = (e) => {
+      if (
+        notifContainerRef.current &&
+        !notifContainerRef.current.contains(e.target)
+      ) {
+        setNotifOpen(false);
+      }
+      if (
+        profileContainerRef.current &&
+        !profileContainerRef.current.contains(e.target)
+      ) {
+        setProfileMenuOpen(false);
+      }
+    };
+
+    document.addEventListener("keydown", handleKeyDown);
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("touchstart", handlePointerDown);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("touchstart", handlePointerDown);
+    };
+  }, []);
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
@@ -149,14 +185,20 @@ function Navbar() {
             </Link>
 
             {isAuthenticated && (
-              <div className="relative">
+              <div className="relative" ref={notifContainerRef}>
                 <button
                   type="button"
                   aria-label="Notifications"
+                  aria-haspopup="true"
+                  aria-expanded={notifOpen}
+                  aria-controls="navbar-notifications-menu"
                   onClick={() => {
                     const next = !notifOpen;
                     setNotifOpen(next);
-                    if (next) markAllRead();
+                    if (next) {
+                      setProfileMenuOpen(false);
+                      markAllRead();
+                    }
                   }}
                   className="relative inline-flex h-9 w-9 items-center justify-center rounded-full border border-stone-border bg-white text-charcoal transition-colors hover:border-forest hover:text-forest"
                 >
@@ -177,8 +219,10 @@ function Navbar() {
 
                 {notifOpen && (
                   <div
+                    id="navbar-notifications-menu"
+                    role="region"
+                    aria-label="Notifications"
                     className="absolute right-0 mt-2 w-80 rounded-2xl border border-stone-border bg-white p-3 shadow-editorial-hover"
-                    onMouseLeave={() => setNotifOpen(false)}
                   >
                     <div className="flex items-center justify-between border-b border-stone-border pb-2">
                       <span className="font-display text-xs font-bold uppercase tracking-wider text-charcoal">
@@ -228,12 +272,18 @@ function Navbar() {
             </Link>
 
             {isAuthenticated ? (
-              <div className="relative">
+              <div className="relative" ref={profileContainerRef}>
                 <button
                   type="button"
-                  onClick={() => setProfileMenuOpen((prev) => !prev)}
+                  onClick={() => {
+                    const next = !profileMenuOpen;
+                    setProfileMenuOpen(next);
+                    if (next) setNotifOpen(false);
+                  }}
                   className="flex items-center gap-2 rounded-full border border-stone-border bg-white px-2.5 py-1.5 text-sm font-medium text-charcoal transition-colors hover:border-forest"
+                  aria-haspopup="menu"
                   aria-expanded={profileMenuOpen}
+                  aria-controls="navbar-profile-menu"
                 >
                   <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-forest-tint text-xs font-bold text-forest">
                     {user?.name?.charAt(0)?.toUpperCase() || "U"}
@@ -248,8 +298,10 @@ function Navbar() {
 
                 {profileMenuOpen && (
                   <div
+                    id="navbar-profile-menu"
+                    role="menu"
+                    aria-label="Account menu"
                     className="absolute right-0 mt-2 w-56 rounded-2xl border border-stone-border bg-white p-2 shadow-editorial-hover"
-                    onMouseLeave={() => setProfileMenuOpen(false)}
                   >
                     <div className="border-b border-stone-border px-3 py-2">
                       <p className="truncate text-sm font-semibold text-charcoal">{user?.name}</p>
@@ -340,6 +392,8 @@ function Navbar() {
               onClick={() => setMobileMenuOpen((prev) => !prev)}
               className="inline-flex items-center justify-center rounded-xl border border-stone-border bg-white p-2 text-charcoal lg:hidden"
               aria-label="Toggle navigation menu"
+              aria-expanded={mobileMenuOpen}
+              aria-controls="navbar-mobile-menu"
             >
               <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 {mobileMenuOpen ? (
@@ -354,10 +408,11 @@ function Navbar() {
 
         {/* Mobile menu & search */}
         {mobileMenuOpen && (
-          <div className="border-t border-stone-border py-4 lg:hidden">
+          <div id="navbar-mobile-menu" className="border-t border-stone-border py-4 lg:hidden">
             <form onSubmit={handleSearchSubmit} className="mb-4 md:hidden">
               <input
                 type="search"
+                aria-label="Search pieces, brands, sizes"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search pieces, brands, sizes..."
@@ -376,6 +431,54 @@ function Navbar() {
                 </button>
               ))}
             </div>
+            {isAuthenticated && (
+              <div className="grid grid-cols-2 gap-2 border-t border-stone-border py-3">
+                <Link
+                  to="/dashboard"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="rounded-xl border border-stone-border bg-white px-3 py-2 text-xs font-semibold text-charcoal-soft hover:border-forest hover:text-forest"
+                >
+                  Dashboard
+                </Link>
+                <Link
+                  to="/orders"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="rounded-xl border border-stone-border bg-white px-3 py-2 text-xs font-semibold text-charcoal-soft hover:border-forest hover:text-forest"
+                >
+                  Orders
+                </Link>
+                <Link
+                  to="/messages"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="rounded-xl border border-stone-border bg-white px-3 py-2 text-xs font-semibold text-charcoal-soft hover:border-forest hover:text-forest"
+                >
+                  Messages
+                </Link>
+                <Link
+                  to="/exchanges"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="rounded-xl border border-stone-border bg-white px-3 py-2 text-xs font-semibold text-charcoal-soft hover:border-forest hover:text-forest"
+                >
+                  Exchanges
+                </Link>
+                <Link
+                  to="/wishlist"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="rounded-xl border border-stone-border bg-white px-3 py-2 text-xs font-semibold text-charcoal-soft hover:border-forest hover:text-forest"
+                >
+                  Wishlist ({wishlistCount})
+                </Link>
+                {isAdmin && (
+                  <Link
+                    to="/admin"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="rounded-xl border border-forest/30 bg-forest-tint px-3 py-2 text-xs font-semibold text-forest"
+                  >
+                    Admin Panel
+                  </Link>
+                )}
+              </div>
+            )}
             <div className="flex flex-col gap-2 border-t border-stone-border pt-3 sm:hidden">
               <Link
                 to="/add-item"
@@ -384,7 +487,15 @@ function Navbar() {
               >
                 + Sell Item
               </Link>
-              {!isAuthenticated && (
+              {isAuthenticated ? (
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="btn-secondary border-terracotta/30 py-2.5 text-center text-xs text-terracotta"
+                >
+                  Sign out
+                </button>
+              ) : (
                 <div className="grid grid-cols-2 gap-2">
                   <Link
                     to="/login"

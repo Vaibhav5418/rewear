@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import api, { getErrorMessage } from "../api/client";
 import ProductCard from "../components/ProductCard";
 import { useAuth } from "../context/AuthContext";
+import { FALLBACK_ITEM_IMAGE } from "../utils/image";
 import { getRecentlyViewed } from "../utils/recentlyViewed";
 
 const CATEGORIES = [
@@ -190,6 +191,9 @@ function Home() {
                 <img
                   src={HERO_IMAGE}
                   alt="Curated sustainable wardrobe collection on hangers"
+                  onError={(e) => {
+                    e.currentTarget.src = FALLBACK_ITEM_IMAGE;
+                  }}
                   className="h-full w-full object-cover"
                 />
               </div>

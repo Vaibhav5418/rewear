@@ -18,4 +18,6 @@ const wishlistSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+wishlistSchema.index({ items: 1 });
+
 module.exports = mongoose.model("Wishlist", wishlistSchema);

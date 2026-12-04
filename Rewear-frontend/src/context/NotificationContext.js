@@ -41,27 +41,49 @@ export function NotificationProvider({ children }) {
 
   useEffect(() => {
     if (!isAuthenticated) return;
-    const token = localStorage.getItem("token");
-    if (!token) return;
+    let cancelled = false;
+    let source = null;
 
-    const url = `${API_BASE_URL}/notifications/stream?token=${encodeURIComponent(token)}`;
-    const source = new EventSource(url);
-
-    source.addEventListener("notification", (event) => {
+    const connectStream = async () => {
       try {
-        const incoming = JSON.parse(event.data);
-        setNotifications((prev) => [incoming, ...prev].slice(0, 30));
-        setUnreadCount((prev) => prev + 1);
-        if (incoming?.title) {
-          toast.info(incoming.title);
-        }
+        const res = await api.post("/notifications/stream-ticket");
+        const ticket = res.data?.ticket;
+        if (cancelled || !ticket) return;
+
+        const url = `${API_BASE_URL}/notifications/stream?ticket=${encodeURIComponent(ticket)}`;
+        source = new EventSource(url);
+
+        source.addEventListener("notification", (event) => {
+          try {
+            const incoming = JSON.parse(event.data);
+            setNotifications((prev) => [incoming, ...prev].slice(0, 30));
+            setUnreadCount((prev) => prev + 1);
+            if (incoming?.title) {
+              toast.info(incoming.title);
+            }
+          } catch {
+            // Ignore malformed event
+          }
+        });
+
+        source.onerror = () => {
+          if (source) {
+            source.close();
+            source = null;
+          }
+        };
       } catch {
-        // Ignore malformed event
+        // Non-fatal: notifications remain available via GET /notifications
       }
-    });
+    };
+
+    connectStream();
 
     return () => {
-      source.close();
+      cancelled = true;
+      if (source) {
+        source.close();
+      }
     };
   }, [isAuthenticated, toast]);
 

@@ -1,10 +1,14 @@
 const Cart = require("../models/Cart");
 const Item = require("../models/Item");
 const SwapRequest = require("../models/SwapRequest");
+const User = require("../models/User");
 const { notifyUser } = require("../services/notificationService");
 const { deleteCacheByPrefix } = require("../utils/cache");
+const { runInTransaction } = require("../utils/dbTransaction");
 
 const OBJECT_ID_REGEX = /^[0-9a-fA-F]{24}$/;
+const sessionOpts = (session, extra = {}) =>
+  session ? { ...extra, session } : extra;
 
 exports.createSwapRequest = async (req, res) => {
   try {
@@ -43,15 +47,31 @@ exports.createSwapRequest = async (req, res) => {
       return res.status(400).json({ message: "You cannot propose a swap on your own listing" });
     }
 
+    const ownerUser = await User.findById(requestedItem.uploader).select("isSuspended");
+    if (!ownerUser || ownerUser.isSuspended) {
+      return res.status(400).json({ message: "This seller account is currently unavailable for exchanges" });
+    }
+
     const duplicate = await SwapRequest.findOne({
-      requester: requesterId,
-      requestedItem: requestedItemId,
-      offeredItem: offeredItemId,
       status: "pending",
+      $or: [
+        {
+          requester: requesterId,
+          requestedItem: requestedItemId,
+          offeredItem: offeredItemId,
+        },
+        {
+          requester: requestedItem.uploader,
+          requestedItem: offeredItemId,
+          offeredItem: requestedItemId,
+        },
+      ],
     });
 
     if (duplicate) {
-      return res.status(409).json({ message: "You already have a pending swap proposal for these pieces" });
+      return res.status(409).json({
+        message: "A pending exchange proposal already exists between these pieces",
+      });
     }
 
     const swap = await SwapRequest.create({
@@ -75,6 +95,11 @@ exports.createSwapRequest = async (req, res) => {
       swap,
     });
   } catch (err) {
+    if (err?.code === 11000) {
+      return res.status(409).json({
+        message: "You already have a pending swap proposal for these pieces",
+      });
+    }
     console.error("Create swap request error:", err);
     res.status(500).json({ message: "Failed to send swap proposal" });
   }
@@ -151,35 +176,52 @@ exports.respondToSwap = async (req, res) => {
     }
 
     if (action === "accept") {
+      const requesterUser = await User.findById(swap.requester).select("isSuspended");
+      if (!requesterUser || requesterUser.isSuspended) {
+        return res.status(400).json({
+          message: "This exchange cannot be completed because the requester account is unavailable.",
+        });
+      }
+
       const requestedId = swap.requestedItem._id || swap.requestedItem;
       const offeredId = swap.offeredItem._id || swap.offeredItem;
 
-      // Atomically lock requestedItem first
-      const lockedRequested = await Item.findOneAndUpdate(
-        { _id: requestedId, status: "available", isApproved: true },
-        { $set: { status: "swapped" } },
-        { new: true }
-      );
-      if (!lockedRequested) {
-        return res.status(409).json({ message: "Your item is no longer available" });
-      }
+      let conflict = null;
+      let lockedRequested = null;
 
-      // Atomically lock offeredItem second, rolling back requestedItem on conflict
-      const lockedOffered = await Item.findOneAndUpdate(
-        { _id: offeredId, status: "available", isApproved: true },
-        { $set: { status: "swapped" } },
-        { new: true }
-      );
-      if (!lockedOffered) {
-        await Item.updateOne({ _id: requestedId }, { $set: { status: "available" } });
-        return res.status(409).json({ message: "The offered item is no longer available" });
-      }
+      await runInTransaction(async (session) => {
+        lockedRequested = await Item.findOneAndUpdate(
+          { _id: requestedId, status: "available", isApproved: true },
+          { $set: { status: "swapped" } },
+          sessionOpts(session, { new: true })
+        );
+        if (!lockedRequested) {
+          conflict = { status: 409, message: "Your item is no longer available" };
+          return;
+        }
 
-      swap.status = "accepted";
-      await swap.save();
+        const lockedOffered = await Item.findOneAndUpdate(
+          { _id: offeredId, status: "available", isApproved: true },
+          { $set: { status: "swapped" } },
+          sessionOpts(session, { new: true })
+        );
+        if (!lockedOffered) {
+          if (!session) {
+            await Item.updateOne({ _id: requestedId }, { $set: { status: "available" } });
+          }
+          conflict = { status: 409, message: "The offered item is no longer available" };
+          if (session) {
+            const abortErr = new Error(conflict.message);
+            abortErr.isSwapConflict = true;
+            throw abortErr;
+          }
+          return;
+        }
 
-      await Promise.all([
-        SwapRequest.updateMany(
+        swap.status = "accepted";
+        await swap.save(session ? { session } : undefined);
+
+        await SwapRequest.updateMany(
           {
             _id: { $ne: swap._id },
             status: "pending",
@@ -188,14 +230,25 @@ exports.respondToSwap = async (req, res) => {
               { offeredItem: { $in: [requestedId, offeredId] } },
             ],
           },
-          { $set: { status: "declined" } }
-        ),
-        Cart.updateMany(
+          { $set: { status: "declined" } },
+          ...(session ? [{ session }] : [])
+        );
+
+        await Cart.updateMany(
           {},
-          { $pull: { items: { item: { $in: [requestedId, offeredId] } } } }
-        ),
-        deleteCacheByPrefix("catalog:"),
-      ]);
+          { $pull: { items: { item: { $in: [requestedId, offeredId] } } } },
+          ...(session ? [{ session }] : [])
+        );
+      }).catch((txErr) => {
+        if (txErr.isSwapConflict) return;
+        throw txErr;
+      });
+
+      if (conflict) {
+        return res.status(conflict.status).json({ message: conflict.message });
+      }
+
+      await deleteCacheByPrefix("catalog:");
 
       notifyUser({
         userId: swap.requester,

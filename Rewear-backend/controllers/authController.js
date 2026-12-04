@@ -27,12 +27,13 @@ const validatePasswordStrength = (password) => {
 };
 
 const getOtpSigningSecret = () => {
-  if (process.env.JWT_SECRET) return process.env.JWT_SECRET;
-  if (process.env.NODE_ENV === "production") {
-    throw new Error("JWT_SECRET must be defined in production");
+  const secret = process.env.OTP_SECRET || process.env.JWT_SECRET;
+  if (!secret) {
+    throw new Error("JWT_SECRET or OTP_SECRET must be defined");
   }
-  return "rewear-dev-otp-secret";
+  return secret;
 };
+exports.getOtpSigningSecret = getOtpSigningSecret;
 
 const hashOtp = ({ email, purpose, otp }) =>
   crypto
@@ -393,9 +394,10 @@ exports.resetPasswordWithOtp = async (req, res) => {
     let targetEmail = null;
 
     if (resetToken) {
+      const signingSecret = getOtpSigningSecret();
       let decoded;
       try {
-        decoded = jwt.verify(resetToken, getOtpSigningSecret());
+        decoded = jwt.verify(resetToken, signingSecret);
       } catch {
         return res.status(400).json({ message: "Reset session expired or invalid. Please restart." });
       }

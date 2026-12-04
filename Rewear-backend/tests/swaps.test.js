@@ -4,7 +4,8 @@ const assert = require("node:assert/strict");
 const Item = require("../models/Item");
 const Order = require("../models/Order");
 const SwapRequest = require("../models/SwapRequest");
-const { respondToSwap } = require("../controllers/swapController");
+const User = require("../models/User");
+const { createSwapRequest, respondToSwap } = require("../controllers/swapController");
 const { getMySustainabilityImpact } = require("../controllers/sustainabilityController");
 
 const createMockRes = () => ({
@@ -22,6 +23,7 @@ const createMockRes = () => ({
 
 test("respondToSwap rolls back requestedItem if offeredItem lock fails", async () => {
   const originalSwapFindById = SwapRequest.findById;
+  const originalUserFindById = User.findById;
   const originalItemFindOneAndUpdate = Item.findOneAndUpdate;
   const originalItemUpdateOne = Item.updateOne;
 
@@ -45,6 +47,9 @@ test("respondToSwap rolls back requestedItem if offeredItem lock fails", async (
         offeredItem: { _id: offItemId, title: "Chelsea Boots" },
       });
     },
+  });
+  User.findById = () => ({
+    select: async () => ({ _id: "507f1f77bcf86cd799439099", isSuspended: false }),
   });
 
   Item.findOneAndUpdate = async () => {
@@ -72,8 +77,83 @@ test("respondToSwap rolls back requestedItem if offeredItem lock fails", async (
     assert.equal(rolledBack, true);
   } finally {
     SwapRequest.findById = originalSwapFindById;
+    User.findById = originalUserFindById;
     Item.findOneAndUpdate = originalItemFindOneAndUpdate;
     Item.updateOne = originalItemUpdateOne;
+  }
+});
+
+test("respondToSwap rejects accepting swap from suspended requester and createSwapRequest returns 409 on duplicate E11000", async () => {
+  const originalSwapFindById = SwapRequest.findById;
+  const originalUserFindById = User.findById;
+  const originalItemFindById = Item.findById;
+  const originalSwapFindOne = SwapRequest.findOne;
+  const originalSwapCreate = SwapRequest.create;
+
+  const swapId = "507f1f77bcf86cd799439001";
+  const ownerId = "507f1f77bcf86cd799439010";
+  const requesterId = "507f1f77bcf86cd799439099";
+  const reqItemId = "507f1f77bcf86cd799439020";
+  const offItemId = "507f1f77bcf86cd799439030";
+
+  try {
+    SwapRequest.findById = () => ({
+      populate() { return this; },
+      then(resolve) {
+        resolve({
+          _id: swapId,
+          owner: { toString: () => ownerId },
+          requester: requesterId,
+          status: "pending",
+          requestedItem: { _id: reqItemId, title: "Trench Coat" },
+          offeredItem: { _id: offItemId, title: "Chelsea Boots" },
+        });
+      },
+    });
+    User.findById = () => ({ select: async () => ({ _id: requesterId, isSuspended: true }) });
+
+    const resSuspended = createMockRes();
+    await respondToSwap(
+      {
+        params: { id: swapId },
+        user: { _id: { toString: () => ownerId } },
+        body: { action: "accept" },
+      },
+      resSuspended
+    );
+    assert.equal(resSuspended.statusCode, 400);
+    assert.match(resSuspended.body.message, /unavailable/i);
+
+    let itemCall = 0;
+    Item.findById = async () => {
+      itemCall += 1;
+      return itemCall === 1
+        ? { _id: reqItemId, uploader: { toString: () => ownerId }, isApproved: true, status: "available" }
+        : { _id: offItemId, uploader: { toString: () => requesterId }, isApproved: true, status: "available" };
+    };
+    User.findById = () => ({ select: async () => ({ _id: ownerId, isSuspended: false }) });
+    SwapRequest.findOne = async () => null;
+    SwapRequest.create = async () => {
+      const err = new Error("Duplicate key");
+      err.code = 11000;
+      throw err;
+    };
+
+    const resDup = createMockRes();
+    await createSwapRequest(
+      {
+        user: { _id: requesterId, name: "A" },
+        body: { requestedItemId: reqItemId, offeredItemId: offItemId },
+      },
+      resDup
+    );
+    assert.equal(resDup.statusCode, 409);
+  } finally {
+    SwapRequest.findById = originalSwapFindById;
+    User.findById = originalUserFindById;
+    Item.findById = originalItemFindById;
+    SwapRequest.findOne = originalSwapFindOne;
+    SwapRequest.create = originalSwapCreate;
   }
 });
 

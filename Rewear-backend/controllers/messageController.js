@@ -1,9 +1,15 @@
+const mongoose = require("mongoose");
 const Message = require("../models/Message");
 const Item = require("../models/Item");
 const User = require("../models/User");
 const { notifyUser } = require("../services/notificationService");
 
 const OBJECT_ID_REGEX = /^[0-9a-fA-F]{24}$/;
+
+const toObjectIdIfValid = (val) =>
+  typeof val === "string" && OBJECT_ID_REGEX.test(val)
+    ? new mongoose.Types.ObjectId(val)
+    : val;
 
 const buildThreadKey = (userA, userB, itemId) => {
   const pair = [String(userA), String(userB)].sort().join(":");
@@ -12,39 +18,117 @@ const buildThreadKey = (userA, userB, itemId) => {
 
 exports.getThreads = async (req, res) => {
   try {
-    const userId = req.user._id;
-    const messages = await Message.find({ participants: userId })
-      .populate("sender", "name")
-      .populate("recipient", "name")
-      .populate("item", "title imageUrl images points")
-      .sort({ createdAt: -1 });
+    const rawUserId = req.user._id;
+    const matchUserId = toObjectIdIfValid(rawUserId);
+    const page = Math.max(1, parseInt(req.query?.page, 10) || 1);
+    const limit = Math.min(50, Math.max(1, parseInt(req.query?.limit, 10) || 25));
+    const skip = (page - 1) * limit;
 
-    const threadMap = new Map();
-    for (const msg of messages) {
-      if (!threadMap.has(msg.threadKey)) {
-        const other =
-          msg.sender._id.toString() === userId.toString()
-            ? msg.recipient
-            : msg.sender;
-        const unreadCount = messages.filter(
-          (m) =>
-            m.threadKey === msg.threadKey &&
-            m.recipient._id.toString() === userId.toString() &&
-            !m.readAt
-        ).length;
+    const aggregated = await Message.aggregate([
+      { $match: { participants: matchUserId } },
+      { $sort: { createdAt: -1 } },
+      {
+        $group: {
+          _id: "$threadKey",
+          lastMessage: { $first: "$text" },
+          lastAt: { $first: "$createdAt" },
+          senderId: { $first: "$sender" },
+          recipientId: { $first: "$recipient" },
+          itemId: { $first: "$item" },
+          unreadCount: {
+            $sum: {
+              $cond: [
+                {
+                  $and: [
+                    { $eq: ["$recipient", matchUserId] },
+                    { $eq: [{ $ifNull: ["$readAt", null] }, null] },
+                  ],
+                },
+                1,
+                0,
+              ],
+            },
+          },
+        },
+      },
+      { $sort: { lastAt: -1 } },
+      {
+        $facet: {
+          metadata: [{ $count: "total" }],
+          threads: [
+            { $skip: skip },
+            { $limit: limit },
+            {
+              $lookup: {
+                from: "users",
+                localField: "senderId",
+                foreignField: "_id",
+                as: "senderDocs",
+              },
+            },
+            {
+              $lookup: {
+                from: "users",
+                localField: "recipientId",
+                foreignField: "_id",
+                as: "recipientDocs",
+              },
+            },
+            {
+              $lookup: {
+                from: "items",
+                localField: "itemId",
+                foreignField: "_id",
+                as: "itemDocs",
+              },
+            },
+          ],
+        },
+      },
+    ]);
 
-        threadMap.set(msg.threadKey, {
-          threadKey: msg.threadKey,
-          peer: other,
-          item: msg.item || null,
-          lastMessage: msg.text,
-          lastAt: msg.createdAt,
-          unreadCount,
-        });
-      }
-    }
+    const facetResult = aggregated?.[0] || {};
+    const total = facetResult.metadata?.[0]?.total || 0;
+    const rawThreads = facetResult.threads || [];
 
-    res.json({ threads: Array.from(threadMap.values()) });
+    const threads = rawThreads.map((entry) => {
+      const senderDoc = entry.senderDocs?.[0];
+      const recipientDoc = entry.recipientDocs?.[0];
+      const itemDoc = entry.itemDocs?.[0];
+      const sender = senderDoc ? { _id: senderDoc._id, name: senderDoc.name } : null;
+      const recipient = recipientDoc
+        ? { _id: recipientDoc._id, name: recipientDoc.name }
+        : null;
+      const peer =
+        String(entry.senderId) === String(rawUserId) ? recipient : sender;
+
+      return {
+        threadKey: entry._id,
+        peer,
+        item: itemDoc
+          ? {
+              _id: itemDoc._id,
+              title: itemDoc.title,
+              imageUrl: itemDoc.imageUrl,
+              images: itemDoc.images,
+              points: itemDoc.points,
+            }
+          : null,
+        lastMessage: entry.lastMessage,
+        lastAt: entry.lastAt,
+        unreadCount: entry.unreadCount || 0,
+      };
+    });
+
+    res.json({
+      threads,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      },
+    });
   } catch (err) {
     console.error("Get threads error:", err);
     res.status(500).json({ message: "Failed to load inbox threads" });
@@ -94,9 +178,14 @@ exports.sendMessage = async (req, res) => {
       return res.status(400).json({ message: "Message text cannot be empty" });
     }
 
-    const recipient = await User.findById(recipientId).select("name");
+    const recipient = await User.findById(recipientId).select("name isSuspended");
     if (!recipient) {
       return res.status(404).json({ message: "Recipient not found" });
+    }
+    if (recipient.isSuspended) {
+      return res.status(403).json({
+        message: "Cannot send messages to a suspended account",
+      });
     }
 
     let validItemId = undefined;

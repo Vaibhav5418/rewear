@@ -106,3 +106,82 @@ test("GET /api/docs.json returns OpenAPI 3.0 spec and /api/docs returns Swagger 
   assert.equal(htmlRes.statusCode, 200);
   assert.match(htmlRes.text, /SwaggerUIBundle/);
 });
+
+test("CORS origin checker fails closed in production when unset and matches multi-wildcard origins", () => {
+  const prevEnv = process.env.NODE_ENV;
+  try {
+    const emptyChecker = app.createOriginChecker("");
+    process.env.NODE_ENV = "production";
+    assert.equal(emptyChecker("https://evil.example"), false);
+
+    process.env.NODE_ENV = "development";
+    assert.equal(emptyChecker("http://localhost:3000"), true);
+
+    const wildcardChecker = app.createOriginChecker("https://*.*.example.com");
+    process.env.NODE_ENV = "production";
+    assert.equal(wildcardChecker("https://app.preview.example.com"), true);
+    assert.equal(wildcardChecker("https://evil.com"), false);
+  } finally {
+    if (prevEnv !== undefined) process.env.NODE_ENV = prevEnv;
+    else delete process.env.NODE_ENV;
+  }
+});
+
+test("errorHandler masks internal 500 messages in production", () => {
+  const { errorHandler } = require("../middleware/errorHandler");
+  const prevEnv = process.env.NODE_ENV;
+  try {
+    process.env.NODE_ENV = "production";
+    let statusCode = 200;
+    let body = null;
+    const res = {
+      headersSent: false,
+      status(code) {
+        statusCode = code;
+        return this;
+      },
+      json(payload) {
+        body = payload;
+        return this;
+      },
+    };
+    errorHandler(new Error("Mongo ECONNREFUSED internal-secret-host"), {}, res, () => {});
+    assert.equal(statusCode, 500);
+    assert.equal(body.message, "Internal server error");
+  } finally {
+    if (prevEnv !== undefined) process.env.NODE_ENV = prevEnv;
+    else delete process.env.NODE_ENV;
+  }
+});
+
+test("createRateLimiter isolates buckets per Express route path", () => {
+  const { createRateLimiter } = require("../middleware/rateLimitMiddleware");
+  const limiter = createRateLimiter({ windowMs: 60000, max: 1, message: "Limited" });
+
+  const callRoute = (routePath) => {
+    let statusCode = 200;
+    let nextCalled = false;
+    const res = {
+      setHeader() {},
+      status(code) {
+        statusCode = code;
+        return this;
+      },
+      json() {
+        return this;
+      },
+    };
+    limiter(
+      { ip: "10.0.0.1", baseUrl: "/api/auth", route: { path: routePath }, headers: {} },
+      res,
+      () => {
+        nextCalled = true;
+      }
+    );
+    return { statusCode, nextCalled };
+  };
+
+  assert.equal(callRoute("/send-otp").nextCalled, true);
+  assert.equal(callRoute("/send-otp").statusCode, 429);
+  assert.equal(callRoute("/forgot-password/reset").nextCalled, true);
+});

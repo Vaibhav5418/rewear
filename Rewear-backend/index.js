@@ -14,13 +14,20 @@ const messageRoutes = require("./routes/messageRoutes");
 const notificationRoutes = require("./routes/notificationRoutes");
 const swapRoutes = require("./routes/swapRoutes");
 const sustainabilityRoutes = require("./routes/sustainabilityRoutes");
-const { handleRazorpayWebhook } = require("./controllers/orderController");
+const {
+  handleRazorpayWebhook,
+  startReservationSweeper,
+  stopReservationSweeper,
+} = require("./controllers/orderController");
+const { closeRedisClients } = require("./utils/cache");
 const { createRateLimiter } = require("./middleware/rateLimitMiddleware");
 const { notFoundHandler, errorHandler } = require("./middleware/errorHandler");
+const { requestLogger } = require("./middleware/requestLogger");
+const { validateEnv } = require("./config/env");
 const openApiSpec = require("./docs/openapi");
 const swaggerHtml = require("./docs/swaggerHtml");
 
-dotenv.config();
+dotenv.config({ quiet: true });
 
 const app = express();
 app.set("trust proxy", 1);
@@ -29,25 +36,35 @@ const BASE_URL = process.env.BASE_URL;
 const FRONTEND_URL = process.env.FRONTEND_URL;
 
 // CORS: allowlist support (comma-separated env FRONTEND_URLS or single FRONTEND_URL)
-const ALLOWED_ORIGINS = (process.env.FRONTEND_URLS || FRONTEND_URL || '')
-  .split(',')
-  .map(s => s.trim())
-  .filter(Boolean);
+const createOriginChecker = (rawOrigins = process.env.FRONTEND_URLS || FRONTEND_URL || "") => {
+  const allowedOrigins = String(rawOrigins)
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
 
-const isOriginAllowed = (origin) => {
-  if (!origin) return true; // non-browser or same-origin
-  if (ALLOWED_ORIGINS.length === 0) return true; // allow all if unset
-  if (ALLOWED_ORIGINS.includes(origin)) return true;
-  // wildcard support: entries like https://*.vercel.app
-  for (const pattern of ALLOWED_ORIGINS) {
-    if (pattern.includes('*')) {
-      const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const regex = new RegExp('^' + escapeRegex(pattern).replace('\\*', '.*') + '$');
-      if (regex.test(origin)) return true;
+  return (origin) => {
+    if (!origin) return true; // non-browser or same-origin
+    if (allowedOrigins.length === 0) {
+      return process.env.NODE_ENV !== "production";
     }
-  }
-  return false;
+    if (allowedOrigins.includes(origin)) return true;
+    // wildcard support: entries like https://*.vercel.app
+    for (const pattern of allowedOrigins) {
+      if (pattern.includes("*")) {
+        const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const regex = new RegExp(
+          "^" + escapeRegex(pattern).replaceAll("\\*", ".*") + "$"
+        );
+        if (regex.test(origin)) return true;
+      }
+    }
+    return false;
+  };
 };
+
+const isOriginAllowed = createOriginChecker();
+app.createOriginChecker = createOriginChecker;
+app.isOriginAllowed = isOriginAllowed;
 
 const corsOptions = {
   origin: (origin, callback) => {
@@ -69,7 +86,8 @@ app.use((req, res, next) => {
 });
 
 
-// Security headers
+// Security headers & structured request logging
+app.use(requestLogger);
 app.use((req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("X-Frame-Options", "DENY");
@@ -86,7 +104,6 @@ app.post(
 
 // ✅ Middleware
 app.use(express.json({ limit: "1mb" }));
-app.use("/uploads", express.static("uploads")); // serves uploaded images
 
 const authRateLimiter = createRateLimiter({
   windowMs: 15 * 60 * 1000,
@@ -130,11 +147,13 @@ app.use(notFoundHandler);
 app.use(errorHandler);
 
 if (require.main === module) {
+  validateEnv();
   let server = null;
 
   mongoose
     .connect(process.env.MONGO_URI)
     .then(() => {
+      startReservationSweeper();
       const displayUrl = BASE_URL
         ? BASE_URL.replace("/api", "")
         : `http://localhost:${PORT}`;
@@ -144,6 +163,8 @@ if (require.main === module) {
 
   const shutdown = async (signal) => {
     console.log(`${signal} received. Closing HTTP server and MongoDB connection...`);
+    stopReservationSweeper();
+    closeRedisClients();
     if (server) {
       await new Promise((resolve) => server.close(resolve));
     }

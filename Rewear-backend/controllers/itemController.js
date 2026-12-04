@@ -1,8 +1,11 @@
 const Item = require("../models/Item");
 const User = require("../models/User");
 const Wishlist = require("../models/Wishlist");
+const Order = require("../models/Order");
+const Cart = require("../models/Cart");
 const transporter = require("../utils/mailer");
 const { notifyUser } = require("../services/notificationService");
+const { runInTransaction } = require("../utils/dbTransaction");
 const {
   getCache,
   setCache,
@@ -384,7 +387,7 @@ exports.getFilterMetadata = async (req, res) => {
   }
 };
 
-// ✅ Get single item by ID (increments viewsCount, omits private seller email)
+// ✅ Get single item by ID (gates unapproved items, increments viewsCount, omits private seller email)
 exports.getItemById = async (req, res) => {
   try {
     const { id } = req.params;
@@ -392,14 +395,26 @@ exports.getItemById = async (req, res) => {
       return res.status(400).json({ message: "Invalid item ID format" });
     }
 
-    const item = await Item.findByIdAndUpdate(
-      id,
-      { $inc: { viewsCount: 1 } },
-      { new: true }
-    ).populate("uploader", "name createdAt");
+    const item = await Item.findById(id).populate("uploader", "name createdAt");
 
     if (!item) {
       return res.status(404).json({ message: "Item not found" });
+    }
+
+    const uploaderId = item.uploader?._id
+      ? item.uploader._id.toString()
+      : item.uploader?.toString();
+    const viewerId = req.user?._id?.toString() || req.user?.id?.toString();
+    const isOwner = Boolean(viewerId && uploaderId && viewerId === uploaderId);
+    const isAdmin = req.user?.role === "admin";
+
+    if ((!item.isApproved || item.moderationStatus === "rejected") && !isOwner && !isAdmin) {
+      return res.status(404).json({ message: "Item not found" });
+    }
+
+    if (item.isApproved && item.status === "available" && !isOwner) {
+      await Item.updateOne({ _id: item._id }, { $inc: { viewsCount: 1 } });
+      item.viewsCount = (item.viewsCount || 0) + 1;
     }
 
     res.json(item);
@@ -461,7 +476,33 @@ exports.getUserItems = async (req, res) => {
       return res.status(401).json({ message: "User not authenticated" });
     }
 
-    const items = await Item.find({ uploader: req.user.id }).sort({ createdAt: -1 });
+    const page = Math.max(1, parseInt(req.query?.page, 10) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(req.query?.limit, 10) || 50));
+    const skip = (page - 1) * limit;
+
+    if (req.query?.paginated === "true") {
+      const [items, total] = await Promise.all([
+        Item.find({ uploader: req.user.id })
+          .sort({ createdAt: -1 })
+          .skip(skip)
+          .limit(limit),
+        Item.countDocuments({ uploader: req.user.id }),
+      ]);
+      return res.json({
+        items,
+        pagination: {
+          page,
+          limit,
+          total,
+          totalPages: Math.max(1, Math.ceil(total / limit)),
+        },
+      });
+    }
+
+    const items = await Item.find({ uploader: req.user.id })
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limit);
     res.json(items);
   } catch (err) {
     console.error("Fetch user's items error:", err);
@@ -510,17 +551,26 @@ exports.updateItem = async (req, res) => {
       existingImages,
     } = req.body;
 
+    let hasContentChanges = false;
+
     if (title !== undefined) {
-      if (!String(title).trim()) {
+      const nextTitle = String(title).trim();
+      if (!nextTitle) {
         return res.status(400).json({ message: "Title cannot be empty" });
       }
-      item.title = String(title).trim();
+      if (nextTitle !== (item.title || "")) {
+        hasContentChanges = true;
+      }
+      item.title = nextTitle;
     }
 
     if (points !== undefined) {
       const numericPrice = Number(points);
       if (!Number.isFinite(numericPrice) || numericPrice <= 0) {
         return res.status(400).json({ message: "Valid price (Rs.) is required" });
+      }
+      if (numericPrice !== item.points) {
+        hasContentChanges = true;
       }
       item.points = numericPrice;
     }
@@ -539,12 +589,21 @@ exports.updateItem = async (req, res) => {
     };
     for (const [key, value] of Object.entries(stringFields)) {
       if (value !== undefined) {
-        item[key] = String(value).trim();
+        const nextVal = String(value).trim();
+        if (nextVal !== (item[key] || "")) {
+          hasContentChanges = true;
+        }
+        item[key] = nextVal;
       }
     }
 
     if (tags !== undefined) {
-      item.tags = parseTagsInput(tags);
+      const nextTags = parseTagsInput(tags);
+      const prevTags = Array.isArray(item.tags) ? item.tags : [];
+      if (JSON.stringify(nextTags) !== JSON.stringify(prevTags)) {
+        hasContentChanges = true;
+      }
+      item.tags = nextTags;
     }
 
     if (status !== undefined) {
@@ -555,33 +614,74 @@ exports.updateItem = async (req, res) => {
       item.status = status;
     }
 
+    const previousImages =
+      Array.isArray(item.images) && item.images.length > 0
+        ? item.images.filter(Boolean)
+        : item.imageUrl
+        ? [item.imageUrl]
+        : [];
+    const previousImageSet = new Set(previousImages);
+
     const newUploads = extractUploadedImageUrls(req);
     let keptImages = null;
     if (existingImages !== undefined) {
-      try {
-        keptImages = Array.isArray(existingImages)
-          ? existingImages
-          : JSON.parse(existingImages);
-      } catch {
-        keptImages = [existingImages].filter(Boolean);
+      let parsed = null;
+      if (Array.isArray(existingImages)) {
+        parsed = existingImages;
+      } else if (typeof existingImages === "string") {
+        const trimmed = existingImages.trim();
+        if (trimmed.startsWith("[") || trimmed.startsWith("{")) {
+          try {
+            const jsonParsed = JSON.parse(trimmed);
+            if (!Array.isArray(jsonParsed)) {
+              return res.status(400).json({ message: "Invalid existingImages format" });
+            }
+            parsed = jsonParsed;
+          } catch {
+            return res.status(400).json({ message: "Invalid existingImages format" });
+          }
+        } else {
+          parsed = trimmed ? [trimmed] : [];
+        }
+      } else {
+        return res.status(400).json({ message: "Invalid existingImages format" });
       }
+
+      const normalized = parsed
+        .map((entry) => (typeof entry === "string" ? entry.trim() : ""))
+        .filter(Boolean);
+
+      if (normalized.length !== parsed.filter((entry) => entry !== "" && entry != null).length) {
+        return res.status(400).json({ message: "Invalid existing image reference" });
+      }
+
+      const hasForeignImage = normalized.some((url) => !previousImageSet.has(url));
+      if (hasForeignImage) {
+        return res.status(400).json({
+          message: "Existing images must belong to this listing",
+        });
+      }
+
+      keptImages = normalized;
     }
 
     if (keptImages !== null || newUploads.length > 0) {
-      const base =
-        keptImages !== null
-          ? keptImages.filter(Boolean)
-          : item.images?.length
-          ? item.images
-          : item.imageUrl
-          ? [item.imageUrl]
-          : [];
+      const base = keptImages !== null ? keptImages : previousImages;
       const merged = [...new Set([...base, ...newUploads])].slice(0, 5);
       if (merged.length === 0) {
         return res.status(400).json({ message: "At least one image is required" });
       }
+      if (newUploads.length > 0 || JSON.stringify(merged) !== JSON.stringify(previousImages)) {
+        hasContentChanges = true;
+      }
       item.images = merged;
       item.imageUrl = merged[0];
+    }
+
+    if (hasContentChanges && !isAdmin) {
+      item.isApproved = false;
+      item.moderationStatus = "pending";
+      item.rejectionReason = "";
     }
 
     const saved = await item.save();
@@ -713,12 +813,12 @@ exports.updateItemApproval = async (req, res) => {
   }
 };
 
-// ✅ Atomic Wallet Purchase / Redeem Item
+// ✅ Atomic Wallet Purchase / Redeem Item (creates a unified Order record)
 exports.handleSwapOrRedeem = async (req, res) => {
   try {
     const itemId = req.params.id;
-    const userId = req.user?.id;
-    const { type } = req.body;
+    const userId = req.user?.id || req.user?._id?.toString();
+    const { type, shippingAddress } = req.body;
 
     if (!userId) {
       return res.status(401).json({ message: "User not authenticated" });
@@ -732,7 +832,9 @@ exports.handleSwapOrRedeem = async (req, res) => {
       return res.status(400).json({ message: "Only redeem operation is allowed" });
     }
 
-    const existing = await Item.findById(itemId).select("uploader status isApproved points title");
+    const existing = await Item.findById(itemId).select(
+      "uploader status isApproved points title imageUrl images size"
+    );
     if (!existing) {
       return res.status(404).json({ message: "Item not found" });
     }
@@ -750,69 +852,142 @@ exports.handleSwapOrRedeem = async (req, res) => {
     }
 
     const redeemCost = existing.points || 0;
-
-    // Atomically deduct from buyer only if balance >= redeemCost
-    const buyer = await User.findOneAndUpdate(
-      { _id: userId, points: { $gte: redeemCost } },
-      { $inc: { points: -redeemCost } },
-      { new: true }
-    );
-
-    if (!buyer) {
-      const currentBuyer = await User.findById(userId).select("points");
-      if (!currentBuyer) {
-        return res.status(404).json({ message: "Buyer not found" });
-      }
+    const buyerProfile = await User.findById(userId).select("name location points");
+    if (!buyerProfile) {
+      return res.status(404).json({ message: "Buyer not found" });
+    }
+    if ((buyerProfile.points || 0) < redeemCost) {
       return res.status(400).json({
-        message: `Insufficient wallet balance. You have Rs. ${currentBuyer.points}, but need Rs. ${redeemCost}.`,
+        message: `Insufficient wallet balance. You have Rs. ${buyerProfile.points || 0}, but need Rs. ${redeemCost}.`,
       });
     }
 
-    // Atomically mark item as redeemed only if still available
-    const lockedItem = await Item.findOneAndUpdate(
-      { _id: itemId, status: "available", isApproved: true },
-      { $set: { status: "redeemed" } },
-      { new: true }
-    );
+    const cleanAddress = {
+      fullName: String(shippingAddress?.fullName || buyerProfile.name || "ReWear Member").trim(),
+      phone: String(shippingAddress?.phone || "Not provided").trim(),
+      line1: String(shippingAddress?.line1 || "Direct Wallet Purchase").trim(),
+      line2: String(shippingAddress?.line2 || "").trim(),
+      city: String(shippingAddress?.city || buyerProfile.location || "Not provided").trim(),
+      state: String(shippingAddress?.state || "Not provided").trim(),
+      postalCode: String(shippingAddress?.postalCode || "000000").trim(),
+    };
 
-    if (!lockedItem) {
-      // Roll back buyer deduction if item was bought concurrently
-      await User.updateOne({ _id: userId }, { $inc: { points: redeemCost } });
-      return res.status(409).json({ message: "Item was just purchased by another buyer" });
+    let buyerAfter = null;
+    let lockedItem = null;
+    let createdOrder = null;
+    let sellerAfter = null;
+    let txFailure = null;
+
+    await runInTransaction(async (session) => {
+      const sessionOpts = session ? { session } : {};
+      buyerAfter = await User.findOneAndUpdate(
+        { _id: userId, points: { $gte: redeemCost } },
+        { $inc: { points: -redeemCost } },
+        { new: true, ...sessionOpts }
+      );
+      if (!buyerAfter) {
+        txFailure = { status: 400, message: "Insufficient wallet balance." };
+        return;
+      }
+
+      lockedItem = await Item.findOneAndUpdate(
+        { _id: itemId, status: "available", isApproved: true },
+        { $set: { status: "sold" } },
+        { new: true, ...sessionOpts }
+      );
+      if (!lockedItem) {
+        if (!session) {
+          await User.updateOne({ _id: userId }, { $inc: { points: redeemCost } });
+        }
+        txFailure = { status: 409, message: "Item was just purchased by another buyer" };
+        if (session) {
+          const err = new Error(txFailure.message);
+          err.isTxAbort = true;
+          throw err;
+        }
+        return;
+      }
+
+      const orderDoc = {
+        buyer: userId,
+        items: [
+          {
+            item: lockedItem._id,
+            seller: lockedItem.uploader,
+            title: lockedItem.title,
+            price: redeemCost,
+            imageUrl:
+              (Array.isArray(lockedItem.images) && lockedItem.images[0]) ||
+              lockedItem.imageUrl ||
+              "",
+            size: lockedItem.size || "",
+            itemStatus: "confirmed",
+          },
+        ],
+        shippingAddress: cleanAddress,
+        subtotal: redeemCost,
+        walletApplied: redeemCost,
+        amountDue: 0,
+        paymentMethod: "wallet",
+        paymentStatus: "paid",
+        orderStatus: "confirmed",
+        paidAt: new Date(),
+      };
+
+      createdOrder = session
+        ? (await Order.create([orderDoc], { session }))[0]
+        : await Order.create(orderDoc);
+
+      sellerAfter = await User.findByIdAndUpdate(
+        lockedItem.uploader,
+        { $inc: { points: redeemCost } },
+        { new: true, ...sessionOpts }
+      );
+
+      await Cart.updateOne(
+        { user: userId },
+        { $pull: { items: { item: lockedItem._id } } },
+        ...(session ? [{ session }] : [])
+      );
+    }).catch((err) => {
+      if (err.isTxAbort) return;
+      throw err;
+    });
+
+    if (txFailure) {
+      return res.status(txFailure.status).json({ message: txFailure.message });
     }
 
     await deleteCacheByPrefix("catalog:");
 
-    const seller = await User.findByIdAndUpdate(
-      lockedItem.uploader,
-      { $inc: { points: redeemCost } },
-      { new: true }
-    );
+    notifyUser({
+      userId: lockedItem.uploader,
+      type: "order",
+      title: "You made a sale!",
+      body: `Order #${createdOrder._id.toString().slice(-6)} confirmed. Rs. ${redeemCost} credited.`,
+      link: "/orders",
+    });
 
-    if (seller) {
-      try {
-        await sendPurchaseEmailToSeller({
-          sellerEmail: seller.email,
-          sellerName: seller.name,
-          buyerName: buyer.name,
-          buyerEmail: buyer.email,
-          itemTitle: lockedItem.title,
-          points: redeemCost,
-        });
-      } catch (emailError) {
-        console.error("Email sending failed:", emailError);
-      }
+    if (sellerAfter && process.env.EMAIL_USER && process.env.EMAIL_PASS) {
+      sendPurchaseEmailToSeller({
+        sellerEmail: sellerAfter.email,
+        sellerName: sellerAfter.name,
+        buyerName: buyerAfter.name,
+        itemTitle: lockedItem.title,
+        points: redeemCost,
+      }).catch((emailError) => console.error("Email sending failed:", emailError));
     }
 
     return res.status(200).json({
       message: "Item purchased successfully",
+      order: createdOrder,
       pointsDeducted: redeemCost,
-      buyerPointsRemaining: buyer.points,
-      sellerPointsTotal: seller?.points ?? 0,
+      buyerPointsRemaining: buyerAfter.points,
+      sellerPointsTotal: sellerAfter?.points ?? 0,
     });
   } catch (err) {
     console.error("Redeem error:", err);
-    res.status(500).json({ message: "Purchase failed", error: err.message });
+    res.status(500).json({ message: "Purchase failed" });
   }
 };
 
@@ -820,7 +995,6 @@ const sendPurchaseEmailToSeller = async ({
   sellerEmail,
   sellerName,
   buyerName,
-  buyerEmail,
   itemTitle,
   points,
 }) => {
@@ -830,7 +1004,7 @@ const sendPurchaseEmailToSeller = async ({
     subject: `Your item "${itemTitle}" has been sold!`,
     html: `
       <h3>Hello ${sellerName},</h3>
-      <p>Your item "<strong>${itemTitle}</strong>" has been purchased by <strong>${buyerName}</strong> (${buyerEmail}).</p>
+      <p>Your item "<strong>${itemTitle}</strong>" has been purchased by <strong>${buyerName}</strong>.</p>
       <p>You have received <strong>Rs. ${points}</strong> in your account.</p>
       <br/>
       <p>Thank you for using Rewear!</p>

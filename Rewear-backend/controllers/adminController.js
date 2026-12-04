@@ -1,6 +1,7 @@
 const Item = require("../models/Item");
 const Order = require("../models/Order");
 const User = require("../models/User");
+const { deleteCacheByPrefix } = require("../utils/cache");
 
 const OBJECT_ID_REGEX = /^[0-9a-fA-F]{24}$/;
 
@@ -95,10 +96,28 @@ exports.getAdminItems = async (req, res) => {
 
 exports.getAdminUsers = async (req, res) => {
   try {
-    const users = await User.find({})
-      .select("-password")
-      .sort({ createdAt: -1 });
-    res.json({ users });
+    const page = Math.max(1, parseInt(req.query?.page, 10) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(req.query?.limit, 10) || 50));
+    const skip = (page - 1) * limit;
+
+    const [users, total] = await Promise.all([
+      User.find({})
+        .select("-password")
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit),
+      User.countDocuments({}),
+    ]);
+
+    res.json({
+      users,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      },
+    });
   } catch (err) {
     console.error("Admin fetch users error:", err);
     res.status(500).json({ message: "Failed to load users" });
@@ -131,6 +150,14 @@ exports.updateUserStatus = async (req, res) => {
     target.suspendedReason = target.isSuspended ? String(reason).trim().slice(0, 250) : "";
     await target.save();
 
+    if (target.isSuspended) {
+      await Item.updateMany(
+        { uploader: target._id, status: "available" },
+        { $set: { status: "pending" } }
+      );
+      await deleteCacheByPrefix("catalog:");
+    }
+
     res.json({
       message: target.isSuspended ? "User account suspended" : "User account restored",
       user: target,
@@ -143,12 +170,29 @@ exports.updateUserStatus = async (req, res) => {
 
 exports.getAdminOrders = async (req, res) => {
   try {
-    const orders = await Order.find({})
-      .populate("buyer", "name email")
-      .populate("items.seller", "name email")
-      .sort({ createdAt: -1 })
-      .limit(100);
-    res.json({ orders });
+    const page = Math.max(1, parseInt(req.query?.page, 10) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(req.query?.limit, 10) || 50));
+    const skip = (page - 1) * limit;
+
+    const [orders, total] = await Promise.all([
+      Order.find({})
+        .populate("buyer", "name email")
+        .populate("items.seller", "name email")
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit),
+      Order.countDocuments({}),
+    ]);
+
+    res.json({
+      orders,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      },
+    });
   } catch (err) {
     console.error("Admin fetch orders error:", err);
     res.status(500).json({ message: "Failed to load orders" });

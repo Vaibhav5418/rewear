@@ -315,10 +315,19 @@ const openApiSpec = {
     "/api/orders/{id}/status": {
       patch: {
         tags: ["Orders & Payments"],
-        summary: "Update order fulfillment status (confirmed | shipped | delivered)",
+        summary: "Update per-seller line item fulfillment status (confirmed -> shipped -> delivered)",
         security: [{ bearerAuth: [] }],
         parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
-        responses: { 200: { description: "Status updated" } },
+        responses: { 200: { description: "Status updated" }, 400: { description: "Invalid transition" }, 403: { description: "Forbidden" } },
+      },
+    },
+    "/api/orders/{id}/refund": {
+      post: {
+        tags: ["Orders & Payments"],
+        summary: "Admin-initiated refund for a paid order (Razorpay + wallet + restock)",
+        security: [{ bearerAuth: [] }],
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+        responses: { 200: { description: "Order refunded" }, 400: { description: "Order not paid" }, 403: { description: "Admin required" } },
       },
     },
     "/api/users/profile/{id}": {
@@ -401,11 +410,20 @@ const openApiSpec = {
         responses: { 200: { description: "Notifications list" } },
       },
     },
+    "/api/notifications/stream-ticket": {
+      post: {
+        tags: ["Notifications"],
+        summary: "Issue short-lived single-use SSE stream ticket",
+        security: [{ bearerAuth: [] }],
+        responses: { 200: { description: "Single-use stream ticket" } },
+      },
+    },
     "/api/notifications/stream": {
       get: {
         tags: ["Notifications"],
-        summary: "Subscribe to live Server-Sent Events notification stream",
-        responses: { 200: { description: "SSE event stream" } },
+        summary: "Subscribe to live Server-Sent Events notification stream via stream ticket or Bearer header",
+        parameters: [{ name: "ticket", in: "query", schema: { type: "string" } }],
+        responses: { 200: { description: "SSE event stream" }, 401: { description: "Invalid or expired ticket/token" } },
       },
     },
     "/api/sustainability/me": {

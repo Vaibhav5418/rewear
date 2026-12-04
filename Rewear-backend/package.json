@@ -21,11 +21,12 @@
     "jsonwebtoken": "^9.0.2",
     "mongoose": "^8.24.12",
     "multer": "^2.0.2",
-    "multer-storage-cloudinary": "^2.2.1",
     "nodemailer": "^10.6.3"
   },
   "devDependencies": {
-    "nodemon": "^3.1.10"
+    "mongodb-memory-server": "^11.4.0",
+    "nodemon": "^3.1.10",
+    "supertest": "^7.3.2"
   },
   "allowScripts": {
     "core-js@3.44.0": true

@@ -16,6 +16,11 @@ const orderItemSchema = new mongoose.Schema(
     price: { type: Number, required: true, min: 1 },
     imageUrl: { type: String, default: "" },
     size: { type: String, default: "" },
+    itemStatus: {
+      type: String,
+      enum: ["created", "confirmed", "shipped", "delivered", "cancelled"],
+      default: "confirmed",
+    },
   },
   { _id: false }
 );
@@ -70,14 +75,18 @@ const orderSchema = new mongoose.Schema(
     razorpayOrderId: { type: String, trim: true },
     razorpayPaymentId: { type: String, trim: true },
     razorpaySignature: { type: String, trim: true },
+    razorpayRefundId: { type: String, trim: true },
+    refundReason: { type: String, trim: true, default: "" },
     reservationExpiresAt: { type: Date },
     paidAt: { type: Date },
+    refundedAt: { type: Date },
   },
   { timestamps: true }
 );
 
 orderSchema.index({ buyer: 1, createdAt: -1 });
 orderSchema.index({ "items.seller": 1, createdAt: -1 });
+orderSchema.index({ "items.item": 1 });
 orderSchema.index({ razorpayOrderId: 1 });
 orderSchema.index({ paymentStatus: 1, reservationExpiresAt: 1 });
 

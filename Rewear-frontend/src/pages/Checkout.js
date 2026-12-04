@@ -1,5 +1,5 @@
-import React, { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import React, { useEffect, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import api, { getErrorMessage } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import { useCart } from "../context/CartContext";
@@ -19,13 +19,54 @@ const loadRazorpayScript = () => {
 
 function Checkout() {
   const { user, refreshUser } = useAuth();
-  const { cartItems, availableCount, subtotal, refreshCart } = useCart();
+  const { cartItems, subtotal: cartSubtotal, refreshCart } = useCart();
   const toast = useToast();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
 
-  const availableItems = cartItems.filter(
-    (item) => item.isApproved && item.status === "available"
-  );
+  const buyNowId = searchParams.get("buyNow");
+  const walletPreferred = searchParams.get("wallet") === "1";
+
+  const [buyNowItem, setBuyNowItem] = useState(null);
+  const [loadingBuyNow, setLoadingBuyNow] = useState(Boolean(buyNowId));
+
+  useEffect(() => {
+    if (!buyNowId) {
+      setBuyNowItem(null);
+      setLoadingBuyNow(false);
+      return;
+    }
+
+    let isMounted = true;
+    setLoadingBuyNow(true);
+    api
+      .get(`/items/${buyNowId}`)
+      .then((res) => {
+        if (isMounted) setBuyNowItem(res.data || null);
+      })
+      .catch((err) => {
+        if (!isMounted) return;
+        toast.error(getErrorMessage(err, "Item not found or unavailable."));
+        navigate("/shop");
+      })
+      .finally(() => {
+        if (isMounted) setLoadingBuyNow(false);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [buyNowId, navigate, toast]);
+
+  const availableItems = buyNowId
+    ? buyNowItem && buyNowItem.isApproved && buyNowItem.status === "available"
+      ? [buyNowItem]
+      : []
+    : cartItems.filter((item) => item.isApproved && item.status === "available");
+
+  const subtotal = buyNowId
+    ? availableItems.reduce((sum, item) => sum + (item.points || 0), 0)
+    : cartSubtotal;
 
   const [address, setAddress] = useState({
     fullName: user?.name || "",
@@ -36,7 +77,7 @@ function Checkout() {
     state: "",
     postalCode: "",
   });
-  const [useWallet, setUseWallet] = useState(false);
+  const [useWallet, setUseWallet] = useState(walletPreferred);
   const [submitting, setSubmitting] = useState(false);
 
   const walletBalance = user?.points || 0;
@@ -135,7 +176,15 @@ function Checkout() {
     }
   };
 
-  if (availableCount === 0) {
+  if (loadingBuyNow) {
+    return (
+      <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 lg:px-8">
+        <div className="h-96 animate-pulse rounded-3xl border border-stone-border bg-white" />
+      </div>
+    );
+  }
+
+  if (availableItems.length === 0) {
     return (
       <div className="mx-auto max-w-xl px-4 py-16 text-center">
         <h1 className="font-display text-2xl font-bold text-charcoal">
@@ -176,10 +225,14 @@ function Checkout() {
 
           <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-charcoal-soft">
+              <label
+                htmlFor="checkout-fullName"
+                className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-charcoal-soft"
+              >
                 Full Name *
               </label>
               <input
+                id="checkout-fullName"
                 name="fullName"
                 value={address.fullName}
                 onChange={handleChange}
@@ -189,10 +242,14 @@ function Checkout() {
             </div>
 
             <div>
-              <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-charcoal-soft">
+              <label
+                htmlFor="checkout-phone"
+                className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-charcoal-soft"
+              >
                 Phone Number *
               </label>
               <input
+                id="checkout-phone"
                 name="phone"
                 value={address.phone}
                 onChange={handleChange}
@@ -203,10 +260,14 @@ function Checkout() {
             </div>
 
             <div className="sm:col-span-2">
-              <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-charcoal-soft">
+              <label
+                htmlFor="checkout-line1"
+                className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-charcoal-soft"
+              >
                 Address Line 1 *
               </label>
               <input
+                id="checkout-line1"
                 name="line1"
                 value={address.line1}
                 onChange={handleChange}
@@ -217,10 +278,14 @@ function Checkout() {
             </div>
 
             <div className="sm:col-span-2">
-              <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-charcoal-soft">
+              <label
+                htmlFor="checkout-line2"
+                className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-charcoal-soft"
+              >
                 Address Line 2
               </label>
               <input
+                id="checkout-line2"
                 name="line2"
                 value={address.line2}
                 onChange={handleChange}
@@ -230,10 +295,14 @@ function Checkout() {
             </div>
 
             <div>
-              <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-charcoal-soft">
+              <label
+                htmlFor="checkout-city"
+                className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-charcoal-soft"
+              >
                 City *
               </label>
               <input
+                id="checkout-city"
                 name="city"
                 value={address.city}
                 onChange={handleChange}
@@ -243,10 +312,14 @@ function Checkout() {
             </div>
 
             <div>
-              <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-charcoal-soft">
+              <label
+                htmlFor="checkout-state"
+                className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-charcoal-soft"
+              >
                 State *
               </label>
               <input
+                id="checkout-state"
                 name="state"
                 value={address.state}
                 onChange={handleChange}
@@ -256,10 +329,14 @@ function Checkout() {
             </div>
 
             <div>
-              <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-charcoal-soft">
+              <label
+                htmlFor="checkout-postalCode"
+                className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-charcoal-soft"
+              >
                 PIN Code *
               </label>
               <input
+                id="checkout-postalCode"
                 name="postalCode"
                 value={address.postalCode}
                 onChange={handleChange}
@@ -294,8 +371,12 @@ function Checkout() {
 
           {/* Wallet Credit Option */}
           {walletBalance > 0 && (
-            <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-forest/20 bg-forest-tint/60 p-4">
+            <label
+              htmlFor="checkout-useWallet"
+              className="flex cursor-pointer items-start gap-3 rounded-2xl border border-forest/20 bg-forest-tint/60 p-4"
+            >
               <input
+                id="checkout-useWallet"
                 type="checkbox"
                 checked={useWallet}
                 onChange={(e) => setUseWallet(e.target.checked)}

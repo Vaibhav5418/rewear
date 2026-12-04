@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import api, { getErrorMessage } from "../api/client";
+import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import { FALLBACK_ITEM_IMAGE, getImageUrl } from "../utils/image";
 
@@ -13,12 +14,15 @@ const STATUS_BADGE = {
 };
 
 function Orders() {
+  const { user } = useAuth();
   const toast = useToast();
   const [tab, setTab] = useState("purchases");
   const [purchases, setPurchases] = useState([]);
   const [sales, setSales] = useState([]);
   const [loading, setLoading] = useState(true);
   const [updatingId, setUpdatingId] = useState(null);
+
+  const currentUserId = user?._id || user?.id;
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -46,12 +50,13 @@ function Orders() {
       const res = await api.patch(`/orders/${orderId}/status`, {
         orderStatus: nextStatus,
       });
+      const updatedOrder = res.data?.order;
       setSales((prev) =>
         prev.map((order) =>
-          order._id === orderId ? { ...order, orderStatus: res.data.order.orderStatus } : order
+          order._id === orderId ? updatedOrder || { ...order, orderStatus: nextStatus } : order
         )
       );
-      toast.success(`Order marked as ${nextStatus}.`);
+      toast.success(`Fulfillment marked as ${nextStatus}.`);
     } catch (err) {
       toast.error(getErrorMessage(err, "Failed to update order status."));
     } finally {
@@ -156,30 +161,42 @@ function Orders() {
               </div>
 
               <div className="mt-4 space-y-3">
-                {order.items.map((line, idx) => (
-                  <div key={`${line.item}-${idx}`} className="flex items-center gap-4">
-                    <img
-                      src={getImageUrl(line.imageUrl)}
-                      alt={line.title}
-                      className="h-16 w-14 shrink-0 rounded-xl border border-stone-border object-cover"
-                      onError={(e) => {
-                        e.currentTarget.src = FALLBACK_ITEM_IMAGE;
-                      }}
-                    />
-                    <div className="min-w-0 flex-1">
-                      <Link
-                        to={`/item/${line.item}`}
-                        className="truncate font-display text-sm font-bold text-charcoal hover:text-forest"
-                      >
-                        {line.title}
-                      </Link>
-                      <p className="text-xs text-charcoal-muted">
-                        {line.size ? `Size ${line.size} · ` : ""}Rs.{" "}
-                        {Number(line.price || 0).toLocaleString("en-IN")}
-                      </p>
+                {order.items.map((line, idx) => {
+                  const lineStatus = line.itemStatus || order.orderStatus;
+                  return (
+                    <div key={`${line.item}-${idx}`} className="flex items-center gap-4">
+                      <img
+                        src={getImageUrl(line.imageUrl)}
+                        alt={line.title}
+                        className="h-16 w-14 shrink-0 rounded-xl border border-stone-border object-cover"
+                        onError={(e) => {
+                          e.currentTarget.src = FALLBACK_ITEM_IMAGE;
+                        }}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <Link
+                          to={`/item/${line.item}`}
+                          className="truncate font-display text-sm font-bold text-charcoal hover:text-forest"
+                        >
+                          {line.title}
+                        </Link>
+                        <p className="text-xs text-charcoal-muted">
+                          {line.size ? `Size ${line.size} · ` : ""}Rs.{" "}
+                          {Number(line.price || 0).toLocaleString("en-IN")}
+                        </p>
+                      </div>
+                      {lineStatus && (
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold capitalize ${
+                            STATUS_BADGE[lineStatus] || "bg-canvas-muted text-charcoal-soft"
+                          }`}
+                        >
+                          {lineStatus}
+                        </span>
+                      )}
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
 
               <div className="mt-4 flex flex-col justify-between gap-3 border-t border-stone-border pt-4 text-xs text-charcoal-muted sm:flex-row sm:items-center">
@@ -189,30 +206,45 @@ function Orders() {
                   {order.shippingAddress?.postalCode}
                 </p>
 
-                {tab === "sales" && order.paymentStatus === "paid" && (
-                  <div className="flex gap-2">
-                    {order.orderStatus === "confirmed" && (
-                      <button
-                        type="button"
-                        disabled={updatingId === order._id}
-                        onClick={() => handleStatusUpdate(order._id, "shipped")}
-                        className="btn-primary px-4 py-1.5 text-xs"
-                      >
-                        Mark Shipped
-                      </button>
-                    )}
-                    {order.orderStatus === "shipped" && (
-                      <button
-                        type="button"
-                        disabled={updatingId === order._id}
-                        onClick={() => handleStatusUpdate(order._id, "delivered")}
-                        className="btn-primary px-4 py-1.5 text-xs"
-                      >
-                        Mark Delivered
-                      </button>
-                    )}
-                  </div>
-                )}
+                {tab === "sales" && order.paymentStatus === "paid" && (() => {
+                  const myLines = currentUserId
+                    ? order.items.filter(
+                        (line) =>
+                          (line.seller?._id || line.seller)?.toString() ===
+                          currentUserId.toString()
+                      )
+                    : order.items;
+                  const myLineStatuses = myLines.map(
+                    (line) => line.itemStatus || order.orderStatus || "confirmed"
+                  );
+                  const canShip = myLineStatuses.length > 0 && myLineStatuses.every((s) => s === "confirmed");
+                  const canDeliver = myLineStatuses.length > 0 && myLineStatuses.every((s) => s === "shipped");
+
+                  return (
+                    <div className="flex gap-2">
+                      {canShip && (
+                        <button
+                          type="button"
+                          disabled={updatingId === order._id}
+                          onClick={() => handleStatusUpdate(order._id, "shipped")}
+                          className="btn-primary px-4 py-1.5 text-xs"
+                        >
+                          Mark Shipped
+                        </button>
+                      )}
+                      {canDeliver && (
+                        <button
+                          type="button"
+                          disabled={updatingId === order._id}
+                          onClick={() => handleStatusUpdate(order._id, "delivered")}
+                          className="btn-primary px-4 py-1.5 text-xs"
+                        >
+                          Mark Delivered
+                        </button>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
             </div>
           ))}

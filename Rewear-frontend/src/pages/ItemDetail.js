@@ -13,7 +13,7 @@ function ItemDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
-  const { user, isAuthenticated, refreshUser } = useAuth();
+  const { user, isAuthenticated } = useAuth();
   const { isWishlisted, toggleWishlist } = useWishlist();
   const { inCart, addToCart } = useCart();
   const toast = useToast();
@@ -23,7 +23,6 @@ function ItemDetail() {
   const [loading, setLoading] = useState(true);
   const [activeImageIdx, setActiveImageIdx] = useState(0);
   const [imageLoaded, setImageLoaded] = useState(false);
-  const [isPurchasing, setIsPurchasing] = useState(false);
 
   const [swapOpen, setSwapOpen] = useState(false);
   const [mySwapItems, setMySwapItems] = useState([]);
@@ -71,26 +70,14 @@ function ItemDetail() {
     return [...new Set(list.filter(Boolean))];
   }, [item]);
 
-  const handlePurchase = async () => {
+  const handlePurchase = () => {
     if (!isAuthenticated) {
       toast.info("Please sign in to purchase this piece.");
       navigate("/login", { state: { from: location } });
       return;
     }
 
-    setIsPurchasing(true);
-    try {
-      const res = await api.post(`/items/swap/${id}`, { type: "redeem" });
-      await refreshUser();
-      toast.success(
-        `Purchase successful! Rs. ${Number(res.data.pointsDeducted || 0).toLocaleString("en-IN")} deducted from wallet.`
-      );
-      navigate("/dashboard");
-    } catch (err) {
-      toast.error(getErrorMessage(err, "Unable to complete purchase."));
-    } finally {
-      setIsPurchasing(false);
-    }
+    navigate(`/checkout?buyNow=${encodeURIComponent(id)}&wallet=1`);
   };
 
   if (loading || !item) {
@@ -427,12 +414,9 @@ function ItemDetail() {
                     <button
                       type="button"
                       onClick={handlePurchase}
-                      disabled={isPurchasing}
                       className="btn-secondary py-3 text-xs"
                     >
-                      {isPurchasing
-                        ? "Processing..."
-                        : `Wallet Buy (Rs. ${formattedPrice})`}
+                      Wallet Buy (Rs. {formattedPrice})
                     </button>
 
                     <button

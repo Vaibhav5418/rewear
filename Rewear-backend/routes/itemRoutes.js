@@ -146,7 +146,7 @@ router.get("/health/check", (req, res) => {
 
 // ✅ Single item, related items, update & delete
 router.get("/:id/related", optionalAuthMiddleware, getRelatedItems);
-router.get("/:id", getItemById);
+router.get("/:id", optionalAuthMiddleware, getItemById);
 router.put("/:id", authMiddleware, handleItemUpload, updateItem);
 router.delete("/:id", authMiddleware, deleteItem);
 

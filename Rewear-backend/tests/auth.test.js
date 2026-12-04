@@ -15,7 +15,13 @@ const {
   forgotPasswordSendOtp,
   forgotPasswordVerifyOtp,
   resetPasswordWithOtp,
+  getOtpSigningSecret,
 } = require("../controllers/authController");
+const {
+  createStreamTicket,
+  streamNotifications,
+} = require("../controllers/notificationController");
+const { clearMemoryCache } = require("../utils/cache");
 
 const createMockRes = () => ({
   statusCode: 200,
@@ -256,5 +262,126 @@ test("resetPasswordWithOtp rejects weak password and loginUser locks after 5 fai
     User.findOne = originalFindOne;
     User.updateOne = originalUpdateOne;
     bcrypt.compare = originalCompare;
+  }
+});
+
+test("getOtpSigningSecret fails closed when JWT_SECRET and OTP_SECRET are unset", () => {
+  const prevJwt = process.env.JWT_SECRET;
+  const prevOtp = process.env.OTP_SECRET;
+  const prevEnv = process.env.NODE_ENV;
+
+  try {
+    delete process.env.JWT_SECRET;
+    delete process.env.OTP_SECRET;
+    process.env.NODE_ENV = "development";
+    assert.throws(() => getOtpSigningSecret(), /must be defined/i);
+
+    delete process.env.NODE_ENV;
+    assert.throws(() => getOtpSigningSecret(), /must be defined/i);
+  } finally {
+    if (prevJwt !== undefined) process.env.JWT_SECRET = prevJwt;
+    else delete process.env.JWT_SECRET;
+    if (prevOtp !== undefined) process.env.OTP_SECRET = prevOtp;
+    else delete process.env.OTP_SECRET;
+    if (prevEnv !== undefined) process.env.NODE_ENV = prevEnv;
+    else delete process.env.NODE_ENV;
+  }
+});
+
+test("streamNotifications rejects ?token= query JWT, rejects pre-passwordChangedAt JWT, and enforces single-use stream tickets", async () => {
+  clearMemoryCache();
+  const prevJwt = process.env.JWT_SECRET;
+  process.env.JWT_SECRET = "unit-test-secret";
+  const originalFindById = User.findById;
+
+  const issuedTenMinAgo = Math.floor((Date.now() - 10 * 60 * 1000) / 1000);
+  const staleJwt = jwt.sign(
+    { id: "507f1f77bcf86cd799439011", iat: issuedTenMinAgo },
+    process.env.JWT_SECRET
+  );
+
+  User.findById = () => ({
+    select: async () => ({
+      _id: "507f1f77bcf86cd799439011",
+      isSuspended: false,
+      passwordChangedAt: new Date(Date.now() - 60 * 1000),
+    }),
+  });
+
+  try {
+    // 1. Query string JWT must be rejected
+    const resQueryJwt = createMockRes();
+    await streamNotifications(
+      { query: { token: staleJwt }, headers: {}, on() {} },
+      resQueryJwt
+    );
+    assert.equal(resQueryJwt.statusCode, 401);
+
+    // 2. Stale Bearer JWT before passwordChangedAt must be rejected
+    const resStaleBearer = createMockRes();
+    await streamNotifications(
+      {
+        query: {},
+        headers: { authorization: `Bearer ${staleJwt}` },
+        on() {},
+      },
+      resStaleBearer
+    );
+    assert.equal(resStaleBearer.statusCode, 401);
+
+    // 3. Valid single-use ticket connects once and cannot be replayed
+    const ticketRes = createMockRes();
+    await createStreamTicket(
+      { user: { _id: "507f1f77bcf86cd799439011" } },
+      ticketRes
+    );
+    assert.equal(ticketRes.statusCode, 200);
+    assert.ok(ticketRes.body.ticket);
+
+    let closeHandler = null;
+    const sseRes = {
+      headers: {},
+      chunks: [],
+      setHeader(k, v) {
+        this.headers[k.toLowerCase()] = v;
+      },
+      write(chunk) {
+        this.chunks.push(chunk);
+      },
+      status(code) {
+        this.statusCode = code;
+        return this;
+      },
+      json(body) {
+        this.body = body;
+        return this;
+      },
+    };
+    await streamNotifications(
+      {
+        query: { ticket: ticketRes.body.ticket },
+        headers: {},
+        on(evt, fn) {
+          if (evt === "close") closeHandler = fn;
+        },
+      },
+      sseRes
+    );
+    assert.equal(sseRes.headers["content-type"], "text/event-stream");
+    assert.match(sseRes.chunks.join(""), /event: connected/);
+    if (closeHandler) closeHandler();
+
+    // Replay of the same ticket must fail with 401
+    const replayRes = createMockRes();
+    await streamNotifications(
+      { query: { ticket: ticketRes.body.ticket }, headers: {}, on() {} },
+      replayRes
+    );
+    assert.equal(replayRes.statusCode, 401);
+  } finally {
+    User.findById = originalFindById;
+    clearMemoryCache();
+    if (prevJwt !== undefined) process.env.JWT_SECRET = prevJwt;
+    else delete process.env.JWT_SECRET;
   }
 });
