@@ -7,6 +7,7 @@
     "start": "node index.js",
     "dev": "nodemon index.js",
     "seed": "node scripts/seedItems.js",
+    "seed:all": "node scripts/seedAll.js",
     "test": "node --test tests/*.test.js"
   },
   "keywords": [],
@@ -24,9 +25,7 @@
     "nodemailer": "^10.6.3"
   },
   "devDependencies": {
-    "mongodb-memory-server": "^11.4.0",
-    "nodemon": "^3.1.10",
-    "supertest": "^7.3.2"
+    "nodemon": "^3.1.10"
   },
   "allowScripts": {
     "core-js@3.44.0": true

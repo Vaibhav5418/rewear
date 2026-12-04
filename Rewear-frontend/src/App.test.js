@@ -17,6 +17,6 @@ import App from "./App";
 
 test("renders ReWear editorial storefront hero", async () => {
   render(<App />);
-  const headline = await screen.findByText(/Second-hand style/i);
+  const headline = await screen.findByText(/Wear it again\./i);
   expect(headline).toBeInTheDocument();
 });

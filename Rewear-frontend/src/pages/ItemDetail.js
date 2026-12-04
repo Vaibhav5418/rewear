@@ -6,7 +6,7 @@ import { useAuth } from "../context/AuthContext";
 import { useCart } from "../context/CartContext";
 import { useToast } from "../context/ToastContext";
 import { useWishlist } from "../context/WishlistContext";
-import { FALLBACK_ITEM_IMAGE, getImageUrl } from "../utils/image";
+import { getImageUrl, getRelatedFallbackImage } from "../utils/image";
 import { recordRecentlyViewed } from "../utils/recentlyViewed";
 
 function ItemDetail() {
@@ -62,11 +62,12 @@ function ItemDetail() {
 
   const galleryImages = useMemo(() => {
     if (!item) return [];
-    const list = Array.isArray(item.images) && item.images.length > 0
-      ? item.images
-      : item.imageUrl
-      ? [item.imageUrl]
-      : [];
+    const list =
+      Array.isArray(item.images) && item.images.length > 0
+        ? item.images
+        : item.imageUrl
+        ? [item.imageUrl]
+        : [];
     return [...new Set(list.filter(Boolean))];
   }, [item]);
 
@@ -76,20 +77,19 @@ function ItemDetail() {
       navigate("/login", { state: { from: location } });
       return;
     }
-
     navigate(`/checkout?buyNow=${encodeURIComponent(id)}&wallet=1`);
   };
 
   if (loading || !item) {
     return (
-      <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 lg:px-8">
-        <div className="grid grid-cols-1 gap-10 lg:grid-cols-12">
-          <div className="aspect-[4/5] animate-pulse rounded-3xl bg-canvas-muted lg:col-span-6" />
+      <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6 lg:px-10">
+        <div className="grid grid-cols-1 gap-12 lg:grid-cols-12">
+          <div className="aspect-[3/4] animate-pulse bg-canvas-subtle lg:col-span-6" />
           <div className="space-y-4 lg:col-span-6">
-            <div className="h-4 w-32 animate-pulse rounded bg-canvas-muted" />
-            <div className="h-10 w-3/4 animate-pulse rounded bg-canvas-muted" />
-            <div className="h-8 w-40 animate-pulse rounded bg-canvas-muted" />
-            <div className="h-32 w-full animate-pulse rounded-2xl bg-canvas-muted" />
+            <div className="h-3 w-32 animate-pulse bg-canvas-muted" />
+            <div className="h-10 w-3/4 animate-pulse bg-canvas-muted" />
+            <div className="h-6 w-36 animate-pulse bg-canvas-muted" />
+            <div className="h-40 w-full animate-pulse bg-canvas-muted" />
           </div>
         </div>
       </div>
@@ -107,48 +107,48 @@ function ItemDetail() {
   const specs = [
     { label: "Size", value: item.size || "Not specified" },
     { label: "Condition", value: item.condition || "Pre-loved" },
-    { label: "Category", value: item.category || "General" },
-    { label: "Garment Type", value: item.type || "Apparel" },
-    ...(item.brand ? [{ label: "Brand", value: item.brand }] : []),
-    ...(item.material ? [{ label: "Material", value: item.material }] : []),
-    ...(item.color ? [{ label: "Color", value: item.color }] : []),
+    { label: "Category", value: item.category || "Archive" },
+    { label: "Silhouette", value: item.type || "Apparel" },
+    ...(item.brand ? [{ label: "Maison / Brand", value: item.brand }] : []),
+    ...(item.material ? [{ label: "Composition", value: item.material }] : []),
+    ...(item.color ? [{ label: "Shade", value: item.color }] : []),
     ...(item.measurements ? [{ label: "Measurements", value: item.measurements }] : []),
   ];
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8 lg:py-12">
+    <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-10 lg:py-14">
       {/* Breadcrumb */}
-      <div className="mb-6 flex items-center justify-between">
+      <div className="mb-8 flex items-center justify-between border-b border-line pb-4">
         <button
           type="button"
           onClick={() => navigate("/shop")}
-          className="inline-flex items-center gap-2 text-sm font-semibold text-charcoal-soft transition-colors hover:text-forest"
+          className="text-[11px] font-medium uppercase tracking-[0.16em] text-charcoal-soft transition-colors hover:text-charcoal"
         >
-          <span>←</span>
-          <span>Back to Catalog</span>
+          ← Back to Archive
         </button>
 
         {item.category && (
           <Link
             to={`/shop?category=${encodeURIComponent(item.category)}`}
-            className="rounded-full border border-stone-border bg-white px-3.5 py-1 text-xs font-semibold text-charcoal-soft transition-colors hover:border-forest hover:text-forest"
+            className="text-[11px] font-medium uppercase tracking-[0.16em] text-olive hover:text-charcoal"
           >
             {item.category}
           </Link>
         )}
       </div>
 
-      <div className="grid grid-cols-1 gap-10 lg:grid-cols-12 lg:items-start">
+      <div className="grid grid-cols-1 gap-12 lg:grid-cols-12 lg:items-start">
         {/* Gallery Column */}
         <div className="lg:col-span-6">
-          <div className="relative overflow-hidden rounded-3xl border border-stone-border bg-canvas-subtle shadow-editorial">
-            <div className="aspect-[4/5] w-full">
+          <div className="relative overflow-hidden border border-line bg-canvas-subtle">
+            <div className="aspect-[3/4] w-full">
               <img
-                src={getImageUrl(activeImageSrc)}
+                src={getImageUrl(activeImageSrc, item)}
                 alt={item.title}
                 onLoad={() => setImageLoaded(true)}
                 onError={(e) => {
-                  e.currentTarget.src = FALLBACK_ITEM_IMAGE;
+                  e.currentTarget.onerror = null;
+                  e.currentTarget.src = getRelatedFallbackImage(item);
                   setImageLoaded(true);
                 }}
                 className={`h-full w-full object-cover transition-opacity duration-300 ${
@@ -157,23 +157,7 @@ function ItemDetail() {
               />
             </div>
 
-            {!imageLoaded && (
-              <div className="absolute inset-0 animate-pulse bg-canvas-muted" />
-            )}
-
-            <span
-              className={`absolute left-4 top-4 rounded-full px-3.5 py-1 text-xs font-semibold backdrop-blur-sm ${
-                isAvailable ? "bg-forest text-white" : "bg-charcoal/85 text-white"
-              }`}
-            >
-              {isAvailable
-                ? "Available"
-                : !item.isApproved
-                ? "Pending Review"
-                : item.status === "redeemed" || item.status === "sold"
-                ? "Sold"
-                : item.status}
-            </span>
+            {!imageLoaded && <div className="absolute inset-0 animate-pulse bg-canvas-muted" />}
 
             {galleryImages.length > 1 && (
               <>
@@ -185,7 +169,7 @@ function ItemDetail() {
                       prev === 0 ? galleryImages.length - 1 : prev - 1
                     )
                   }
-                  className="absolute left-3 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-canvas/90 text-charcoal shadow-sm backdrop-blur-sm hover:bg-white"
+                  className="absolute left-3 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center border border-line bg-canvas/90 text-charcoal hover:bg-white"
                 >
                   ←
                 </button>
@@ -193,9 +177,11 @@ function ItemDetail() {
                   type="button"
                   aria-label="Next image"
                   onClick={() =>
-                    setActiveImageIdx((prev) => (prev + 1) % galleryImages.length)
+                    setActiveImageIdx((prev) =>
+                      prev === galleryImages.length - 1 ? 0 : prev + 1
+                    )
                   }
-                  className="absolute right-3 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-canvas/90 text-charcoal shadow-sm backdrop-blur-sm hover:bg-white"
+                  className="absolute right-3 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center border border-line bg-canvas/90 text-charcoal hover:bg-white"
                 >
                   →
                 </button>
@@ -213,18 +199,19 @@ function ItemDetail() {
                     setImageLoaded(false);
                     setActiveImageIdx(idx);
                   }}
-                  className={`h-20 w-16 shrink-0 overflow-hidden rounded-xl border-2 transition-all ${
+                  className={`h-20 w-16 shrink-0 overflow-hidden border transition-opacity ${
                     idx === activeImageIdx
-                      ? "border-forest shadow-sm"
-                      : "border-stone-border opacity-70 hover:opacity-100"
+                      ? "border-charcoal opacity-100"
+                      : "border-line opacity-60 hover:opacity-100"
                   }`}
                 >
                   <img
-                    src={getImageUrl(imgUrl)}
+                    src={getImageUrl(imgUrl, item)}
                     alt={`${item.title} view ${idx + 1}`}
                     className="h-full w-full object-cover"
                     onError={(e) => {
-                      e.currentTarget.src = FALLBACK_ITEM_IMAGE;
+                      e.currentTarget.onerror = null;
+                      e.currentTarget.src = getRelatedFallbackImage(item);
                     }}
                   />
                 </button>
@@ -232,73 +219,66 @@ function ItemDetail() {
             </div>
           )}
 
-          <div className="mt-4 rounded-2xl border border-forest/20 bg-forest-tint/70 px-4 py-3 text-xs text-forest">
-            <span className="font-semibold">Circular Impact:</span> Choosing this pre-loved
-            garment keeps textiles in rotation and saves an estimated ~8 kg of CO₂e.
+          <div className="mt-5 border border-line bg-canvas-subtle px-5 py-3.5 text-xs text-charcoal-soft">
+            <span className="font-medium uppercase tracking-[0.14em] text-forest">
+              Circular Provenance:
+            </span>{" "}
+            Keeping this garment in rotation saves ~8.2 kg CO₂e and 2,700 L of water.
           </div>
         </div>
 
         {/* Details Column */}
-        <div className="space-y-6 lg:col-span-6">
-          <div className="border-b border-stone-border pb-6">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-wider text-forest">
-                <span>{item.brand || item.category || "Curated Piece"}</span>
-                {item.type && (
-                  <>
-                    <span className="text-stone-dark">•</span>
-                    <span className="text-charcoal-muted">{item.type}</span>
-                  </>
-                )}
-              </div>
+        <div className="space-y-7 lg:col-span-6">
+          <div className="border-b border-line pb-6">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-medium uppercase tracking-[0.18em] text-olive">
+              <span>{item.brand || item.category || "Curated Piece"}</span>
               {typeof item.viewsCount === "number" && (
-                <span className="text-xs text-charcoal-muted">
-                  {item.viewsCount} views
-                </span>
+                <span className="text-charcoal-muted">{item.viewsCount} Views</span>
               )}
             </div>
 
-            <h1 className="mt-2 font-display text-3xl font-extrabold leading-tight text-charcoal sm:text-4xl">
+            <h1 className="mt-2 font-serif text-4xl font-normal leading-tight text-charcoal">
               {item.title}
             </h1>
 
-            <div className="mt-4 flex flex-wrap items-center gap-3">
-              <span className="font-display text-3xl font-extrabold text-charcoal">
+            <div className="mt-4 flex flex-wrap items-baseline gap-4">
+              <span className="font-sans text-2xl font-medium tracking-tight text-charcoal">
                 Rs. {formattedPrice}
               </span>
               {item.condition && (
-                <span className="rounded-full border border-stone-border bg-canvas-subtle px-3 py-1 text-xs font-semibold text-charcoal-soft">
-                  Condition: {item.condition}
+                <span className="border border-line bg-white px-3 py-1 text-[11px] uppercase tracking-[0.14em] text-charcoal-soft">
+                  {item.condition}
+                </span>
+              )}
+              {!isAvailable && (
+                <span className="border border-terracotta/30 bg-terracotta-tint px-3 py-1 text-[11px] uppercase tracking-[0.14em] text-terracotta">
+                  {item.status}
                 </span>
               )}
             </div>
           </div>
 
-          {/* Specs Grid */}
-          <div className="grid grid-cols-2 gap-3">
+          {/* Curator Notes */}
+          <div>
+            <h2 className="eyebrow-editorial">Curator Notes</h2>
+            <p className="mt-2.5 text-sm leading-relaxed text-charcoal-soft">
+              {item.description || "No additional curator notes provided."}
+            </p>
+          </div>
+
+          {/* Specs Table */}
+          <div className="grid grid-cols-2 border-t border-l border-line">
             {specs.map((spec) => (
               <div
                 key={spec.label}
-                className="rounded-2xl border border-stone-border bg-white p-4"
+                className="border-b border-r border-line bg-white p-4"
               >
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-charcoal-muted">
+                <p className="text-[10px] font-medium uppercase tracking-[0.18em] text-olive">
                   {spec.label}
                 </p>
-                <p className="mt-1 font-display text-sm font-bold text-charcoal">
-                  {spec.value}
-                </p>
+                <p className="mt-1 text-sm font-medium text-charcoal">{spec.value}</p>
               </div>
             ))}
-          </div>
-
-          {/* Description */}
-          <div className="rounded-2xl border border-stone-border bg-white p-5">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-charcoal-muted">
-              Curator Notes &amp; Description
-            </h2>
-            <p className="mt-2 text-sm leading-relaxed text-charcoal-soft">
-              {item.description || "No additional notes provided by the seller."}
-            </p>
           </div>
 
           {/* Tags */}
@@ -308,7 +288,7 @@ function ItemDetail() {
                 <Link
                   key={`${tag}-${idx}`}
                   to={`/shop?search=${encodeURIComponent(tag)}`}
-                  className="rounded-full border border-stone-border bg-canvas-subtle px-3 py-1 text-xs font-medium text-charcoal-soft transition-colors hover:border-forest hover:text-forest"
+                  className="border border-line bg-white px-3 py-1 text-[11px] text-charcoal-soft hover:border-charcoal"
                 >
                   #{tag}
                 </Link>
@@ -320,21 +300,18 @@ function ItemDetail() {
           {item.uploader && (
             <Link
               to={`/seller/${uploaderId}`}
-              className="flex items-center justify-between rounded-2xl border border-stone-border bg-white p-4 transition-colors hover:border-forest"
+              className="flex items-center justify-between border border-line bg-white p-4 transition-colors hover:border-charcoal"
             >
-              <div className="flex items-center gap-3">
-                <div className="flex h-11 w-11 items-center justify-center rounded-full bg-forest-tint font-display text-base font-bold text-forest">
-                  {item.uploader.name?.charAt(0)?.toUpperCase() || "S"}
-                </div>
-                <div>
-                  <p className="text-xs text-charcoal-muted">Listed by</p>
-                  <p className="font-display text-sm font-bold text-charcoal">
-                    {item.uploader.name || "ReWear Member"}
-                  </p>
-                </div>
+              <div>
+                <p className="text-[10px] font-medium uppercase tracking-[0.18em] text-olive">
+                  From Closet
+                </p>
+                <p className="mt-0.5 font-serif text-xl text-charcoal">
+                  {item.uploader.name || "ReWear Member"}
+                </p>
               </div>
-              <span className="rounded-full bg-canvas-subtle px-3 py-1 text-xs font-semibold text-forest">
-                View Closet →
+              <span className="text-[11px] font-medium uppercase tracking-[0.14em] text-forest">
+                View Wardrobe →
               </span>
             </Link>
           )}
@@ -342,13 +319,11 @@ function ItemDetail() {
           {/* Purchase & Wishlist CTAs */}
           <div className="space-y-3 pt-2">
             {isOwnListing ? (
-              <div className="rounded-2xl border border-stone-border bg-canvas-subtle p-4 text-center">
-                <p className="text-sm font-semibold text-charcoal">
-                  This is your listing
-                </p>
+              <div className="border border-line bg-canvas-subtle p-5 text-center">
+                <p className="text-sm font-medium text-charcoal">This piece belongs to your wardrobe</p>
                 <Link
                   to="/dashboard"
-                  className="mt-2 inline-block text-xs font-semibold text-forest hover:underline"
+                  className="mt-2 inline-block text-[11px] font-medium uppercase tracking-[0.14em] text-forest underline underline-offset-4"
                 >
                   Manage in My Wardrobe →
                 </Link>
@@ -358,8 +333,8 @@ function ItemDetail() {
                 <div className="flex flex-col gap-3 sm:flex-row">
                   {isAvailable ? (
                     inCart(item._id) ? (
-                      <Link to="/cart" className="btn-primary flex-1 py-4 text-center text-base">
-                        In Bag · Go to Checkout
+                      <Link to="/cart" className="btn-primary flex-1 py-4 text-center">
+                        In Bag · Proceed to Checkout
                       </Link>
                     ) : (
                       <button
@@ -372,13 +347,13 @@ function ItemDetail() {
                           }
                           await addToCart(item._id);
                         }}
-                        className="btn-primary flex-1 py-4 text-base"
+                        className="btn-primary flex-1 py-4"
                       >
                         Add to Bag · Rs. {formattedPrice}
                       </button>
                     )
                   ) : (
-                    <div className="flex flex-1 items-center justify-center rounded-full border border-stone-border bg-canvas-subtle px-6 py-4 text-sm font-medium text-charcoal-muted">
+                    <div className="flex flex-1 items-center justify-center border border-line bg-canvas-subtle px-6 py-4 text-xs uppercase tracking-[0.16em] text-charcoal-muted">
                       Currently Unavailable
                     </div>
                   )}
@@ -386,10 +361,10 @@ function ItemDetail() {
                   <button
                     type="button"
                     onClick={() => toggleWishlist(item._id)}
-                    className={`inline-flex items-center justify-center gap-2 rounded-full border px-6 py-4 text-sm font-semibold transition-colors ${
+                    className={`inline-flex items-center justify-center gap-2 border px-6 py-4 text-[11px] font-medium uppercase tracking-[0.16em] transition-colors ${
                       saved
-                        ? "border-forest bg-forest-tint text-forest"
-                        : "border-stone-dark bg-white text-charcoal hover:border-forest hover:text-forest"
+                        ? "border-forest bg-forest text-canvas"
+                        : "border-charcoal bg-white text-charcoal hover:bg-canvas-subtle"
                     }`}
                   >
                     <svg
@@ -401,7 +376,7 @@ function ItemDetail() {
                       <path
                         strokeLinecap="round"
                         strokeLinejoin="round"
-                        strokeWidth={1.8}
+                        strokeWidth={1.4}
                         d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"
                       />
                     </svg>
@@ -410,11 +385,11 @@ function ItemDetail() {
                 </div>
 
                 {isAvailable && (
-                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <button
                       type="button"
                       onClick={handlePurchase}
-                      className="btn-secondary py-3 text-xs"
+                      className="btn-secondary py-3 text-[11px]"
                     >
                       Wallet Buy (Rs. {formattedPrice})
                     </button>
@@ -442,9 +417,9 @@ function ItemDetail() {
                           }
                         }
                       }}
-                      className="btn-secondary py-3 text-xs"
+                      className="btn-secondary py-3 text-[11px]"
                     >
-                      ⇄ Propose Clothing Swap
+                      ⇄ Propose Exchange
                     </button>
                   </div>
                 )}
@@ -464,7 +439,7 @@ function ItemDetail() {
                         )}&item=${item._id}&itemTitle=${encodeURIComponent(item.title)}`
                       );
                     }}
-                    className="btn-ghost w-full border border-stone-border py-2.5 text-xs"
+                    className="btn-ghost w-full border border-line py-3 text-[11px]"
                   >
                     Message {item.uploader.name || "Seller"}
                   </button>
@@ -494,15 +469,13 @@ function ItemDetail() {
                         setSubmittingSwap(false);
                       }
                     }}
-                    className="space-y-3 rounded-2xl border border-stone-border bg-canvas p-4"
+                    className="space-y-3 border border-line bg-canvas-subtle p-5"
                   >
-                    <p className="text-xs font-bold text-charcoal">
-                      Offer one of your live pieces in exchange:
-                    </p>
+                    <p className="eyebrow-editorial">Offer From Your Wardrobe</p>
                     {mySwapItems.length === 0 ? (
                       <p className="text-xs text-charcoal-muted">
                         You need at least one approved, available listing to propose a swap.{" "}
-                        <Link to="/add-item" className="font-semibold text-forest underline">
+                        <Link to="/add-item" className="font-medium text-forest underline">
                           List a piece
                         </Link>
                       </p>
@@ -523,13 +496,13 @@ function ItemDetail() {
                           type="text"
                           value={swapMessage}
                           onChange={(e) => setSwapMessage(e.target.value)}
-                          placeholder="Optional note (e.g. happy to cover shipping)"
+                          placeholder="Optional note regarding fit or shipping"
                           className="input-editorial py-2 text-xs"
                         />
                         <button
                           type="submit"
                           disabled={submittingSwap}
-                          className="btn-primary w-full py-2.5 text-xs"
+                          className="btn-primary w-full py-2.5 text-[11px]"
                         >
                           {submittingSwap ? "Sending Proposal..." : "Send Swap Proposal"}
                         </button>
@@ -541,11 +514,8 @@ function ItemDetail() {
             )}
 
             {isAvailable && !isOwnListing && isAuthenticated && (
-              <p className="text-center text-xs text-charcoal-muted">
-                Available Wallet Balance:{" "}
-                <span className="font-semibold text-charcoal">
-                  Rs. {Number(user?.points || 0).toLocaleString("en-IN")}
-                </span>
+              <p className="pt-1 text-center text-[11px] uppercase tracking-[0.14em] text-charcoal-muted">
+                Wallet Balance: Rs. {Number(user?.points || 0).toLocaleString("en-IN")}
               </p>
             )}
           </div>
@@ -554,25 +524,23 @@ function ItemDetail() {
 
       {/* Related Pieces */}
       {relatedItems.length > 0 && (
-        <section className="mt-16 border-t border-stone-border pt-12">
-          <div className="mb-6 flex items-end justify-between">
+        <section className="mt-20 border-t border-line pt-14">
+          <div className="mb-8 flex items-end justify-between">
             <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-forest">
-                Curated For You
-              </p>
-              <h2 className="mt-1 font-display text-2xl font-bold text-charcoal">
-                You May Also Love
+              <p className="eyebrow-editorial">Curated Companions</p>
+              <h2 className="mt-1.5 font-serif text-3xl text-charcoal">
+                Further Considerations
               </h2>
             </div>
             <Link
               to={`/shop?category=${encodeURIComponent(item.category || "")}`}
-              className="text-sm font-semibold text-forest hover:underline"
+              className="text-[11px] font-medium uppercase tracking-[0.16em] text-forest hover:underline"
             >
               More in {item.category || "catalog"} →
             </Link>
           </div>
 
-          <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-x-6 gap-y-10 sm:grid-cols-2 lg:grid-cols-4">
             {relatedItems.map((rel) => (
               <ProductCard key={rel._id} item={rel} />
             ))}

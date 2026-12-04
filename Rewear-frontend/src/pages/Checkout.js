@@ -103,7 +103,6 @@ function Checkout() {
         itemIds: availableItems.map((item) => item._id),
       });
 
-      // Paid completely via wallet
       if (res.data?.paid) {
         await Promise.all([refreshUser(), refreshCart()]);
         toast.success("Order confirmed with your ReWear wallet!");
@@ -111,7 +110,6 @@ function Checkout() {
         return;
       }
 
-      // Razorpay modal required
       const loaded = await loadRazorpayScript();
       if (!loaded || !window.Razorpay) {
         await api.post("/orders/cancel-payment", { orderId: res.data.orderId }).catch(() => {});
@@ -126,15 +124,15 @@ function Checkout() {
         key: razorpayKeyId,
         amount: amountPaise,
         currency: currency || "INR",
-        name: "ReWear",
-        description: `Curated Wardrobe (${availableItems.length} piece${availableItems.length > 1 ? "s" : ""})`,
+        name: "REWEAR",
+        description: `Curated Archive (${availableItems.length} piece${availableItems.length > 1 ? "s" : ""})`,
         order_id: razorpayOrderId,
         prefill: {
           name: address.fullName,
           email: user?.email || "",
           contact: address.phone,
         },
-        theme: { color: "#1B4332" },
+        theme: { color: "#1B3B2E" },
         handler: async (response) => {
           try {
             await api.post("/orders/verify-payment", {
@@ -178,56 +176,53 @@ function Checkout() {
 
   if (loadingBuyNow) {
     return (
-      <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 lg:px-8">
-        <div className="h-96 animate-pulse rounded-3xl border border-stone-border bg-white" />
+      <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 lg:px-10">
+        <div className="h-96 animate-pulse border border-line bg-white" />
       </div>
     );
   }
 
   if (availableItems.length === 0) {
     return (
-      <div className="mx-auto max-w-xl px-4 py-16 text-center">
-        <h1 className="font-display text-2xl font-bold text-charcoal">
-          Nothing ready for checkout
-        </h1>
+      <div className="mx-auto max-w-xl px-4 py-20 text-center">
+        <h1 className="font-serif text-3xl text-charcoal">Nothing ready for checkout</h1>
         <p className="mt-2 text-sm text-charcoal-muted">
           Add available garments to your bag before checking out.
         </p>
-        <Link to="/shop" className="btn-primary mt-6">
-          Browse Catalog
+        <Link to="/shop" className="btn-primary mt-7">
+          Discover the Collection
         </Link>
       </div>
     );
   }
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8 lg:py-12">
-      <div className="mb-8 flex items-center justify-between border-b border-stone-border pb-6">
+    <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 lg:px-10 lg:py-16">
+      <div className="mb-10 flex items-end justify-between border-b border-line pb-6">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-forest">
-            Secure Checkout
-          </p>
-          <h1 className="mt-1 font-display text-3xl font-extrabold text-charcoal">
-            Shipping &amp; Payment
+          <p className="eyebrow-editorial">Secure Checkout</p>
+          <h1 className="mt-2 font-serif text-4xl font-normal text-charcoal">
+            Delivery &amp; Settlement
           </h1>
         </div>
-        <Link to="/cart" className="text-sm font-semibold text-forest hover:underline">
+        <Link
+          to="/cart"
+          className="text-[11px] font-medium uppercase tracking-[0.16em] text-forest hover:underline"
+        >
           ← Back to Bag
         </Link>
       </div>
 
-      <form onSubmit={handlePlaceOrder} className="grid grid-cols-1 gap-8 lg:grid-cols-12">
+      <form onSubmit={handlePlaceOrder} className="grid grid-cols-1 gap-10 lg:grid-cols-12">
         {/* Address Form */}
-        <div className="rounded-3xl border border-stone-border bg-white p-6 shadow-editorial sm:p-8 lg:col-span-7">
-          <h2 className="font-display text-lg font-bold text-charcoal">
-            Delivery Address
-          </h2>
+        <div className="border border-line bg-white p-6 sm:p-8 lg:col-span-7">
+          <h2 className="font-serif text-2xl text-charcoal">Delivery Address</h2>
 
-          <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="mt-6 grid grid-cols-1 gap-5 sm:grid-cols-2">
             <div>
               <label
                 htmlFor="checkout-fullName"
-                className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-charcoal-soft"
+                className="mb-1.5 block text-[10px] font-medium uppercase tracking-[0.18em] text-olive"
               >
                 Full Name *
               </label>
@@ -244,7 +239,7 @@ function Checkout() {
             <div>
               <label
                 htmlFor="checkout-phone"
-                className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-charcoal-soft"
+                className="mb-1.5 block text-[10px] font-medium uppercase tracking-[0.18em] text-olive"
               >
                 Phone Number *
               </label>
@@ -262,7 +257,7 @@ function Checkout() {
             <div className="sm:col-span-2">
               <label
                 htmlFor="checkout-line1"
-                className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-charcoal-soft"
+                className="mb-1.5 block text-[10px] font-medium uppercase tracking-[0.18em] text-olive"
               >
                 Address Line 1 *
               </label>
@@ -280,7 +275,7 @@ function Checkout() {
             <div className="sm:col-span-2">
               <label
                 htmlFor="checkout-line2"
-                className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-charcoal-soft"
+                className="mb-1.5 block text-[10px] font-medium uppercase tracking-[0.18em] text-olive"
               >
                 Address Line 2
               </label>
@@ -297,7 +292,7 @@ function Checkout() {
             <div>
               <label
                 htmlFor="checkout-city"
-                className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-charcoal-soft"
+                className="mb-1.5 block text-[10px] font-medium uppercase tracking-[0.18em] text-olive"
               >
                 City *
               </label>
@@ -314,7 +309,7 @@ function Checkout() {
             <div>
               <label
                 htmlFor="checkout-state"
-                className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-charcoal-soft"
+                className="mb-1.5 block text-[10px] font-medium uppercase tracking-[0.18em] text-olive"
               >
                 State *
               </label>
@@ -331,7 +326,7 @@ function Checkout() {
             <div>
               <label
                 htmlFor="checkout-postalCode"
-                className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-charcoal-soft"
+                className="mb-1.5 block text-[10px] font-medium uppercase tracking-[0.18em] text-olive"
               >
                 PIN Code *
               </label>
@@ -348,32 +343,31 @@ function Checkout() {
         </div>
 
         {/* Payment Summary */}
-        <aside className="space-y-6 rounded-3xl border border-stone-border bg-white p-6 shadow-editorial lg:col-span-5">
-          <h2 className="font-display text-lg font-bold text-charcoal">
+        <aside className="space-y-6 border border-line bg-white p-7 lg:col-span-5">
+          <h2 className="font-serif text-2xl text-charcoal">
             Order Review ({availableItems.length})
           </h2>
 
-          <div className="max-h-60 space-y-3 overflow-y-auto border-b border-stone-border pb-4">
+          <div className="max-h-60 space-y-3 overflow-y-auto border-b border-line pb-4">
             {availableItems.map((item) => (
               <div key={item._id} className="flex items-center justify-between gap-3 text-sm">
                 <div className="min-w-0">
-                  <p className="truncate font-semibold text-charcoal">{item.title}</p>
+                  <p className="truncate font-medium text-charcoal">{item.title}</p>
                   <p className="text-xs text-charcoal-muted">
                     {item.size ? `Size ${item.size}` : item.category}
                   </p>
                 </div>
-                <span className="shrink-0 font-semibold text-charcoal">
+                <span className="shrink-0 font-medium text-charcoal">
                   Rs. {Number(item.points || 0).toLocaleString("en-IN")}
                 </span>
               </div>
             ))}
           </div>
 
-          {/* Wallet Credit Option */}
           {walletBalance > 0 && (
             <label
               htmlFor="checkout-useWallet"
-              className="flex cursor-pointer items-start gap-3 rounded-2xl border border-forest/20 bg-forest-tint/60 p-4"
+              className="flex cursor-pointer items-start gap-3 border border-forest/25 bg-forest-tint p-4"
             >
               <input
                 id="checkout-useWallet"
@@ -383,8 +377,8 @@ function Checkout() {
                 className="mt-1 h-4 w-4 accent-forest"
               />
               <div className="text-xs">
-                <p className="font-semibold text-charcoal">
-                  Use ReWear Wallet Balance (Rs. {walletBalance.toLocaleString("en-IN")})
+                <p className="font-medium text-charcoal">
+                  Apply REWEAR Wallet Balance (Rs. {walletBalance.toLocaleString("en-IN")})
                 </p>
                 <p className="mt-0.5 text-charcoal-soft">
                   Apply up to Rs. {Math.min(walletBalance, subtotal).toLocaleString("en-IN")} toward this order.
@@ -393,7 +387,7 @@ function Checkout() {
             </label>
           )}
 
-          <div className="space-y-2 border-b border-stone-border pb-4 text-sm">
+          <div className="space-y-2 border-b border-line pb-4 text-sm">
             <div className="flex justify-between text-charcoal-soft">
               <span>Subtotal</span>
               <span>Rs. {subtotal.toLocaleString("en-IN")}</span>
@@ -405,16 +399,16 @@ function Checkout() {
               </div>
             )}
             <div className="flex justify-between text-charcoal-soft">
-              <span>Shipping</span>
-              <span className="font-semibold text-forest">Free</span>
+              <span>Delivery</span>
+              <span className="font-medium text-forest">Complimentary</span>
             </div>
           </div>
 
-          <div className="flex items-center justify-between">
-            <span className="font-display text-base font-bold text-charcoal">
+          <div className="flex items-baseline justify-between">
+            <span className="text-xs font-medium uppercase tracking-[0.16em] text-charcoal">
               Amount Due
             </span>
-            <span className="font-display text-2xl font-extrabold text-charcoal">
+            <span className="font-sans text-2xl font-medium text-charcoal">
               Rs. {amountDue.toLocaleString("en-IN")}
             </span>
           </div>
@@ -422,7 +416,7 @@ function Checkout() {
           <button
             type="submit"
             disabled={submitting}
-            className="btn-primary w-full py-4 text-base"
+            className="btn-primary w-full py-4"
           >
             {submitting
               ? "Securing Items..."

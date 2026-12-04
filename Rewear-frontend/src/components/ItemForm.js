@@ -139,9 +139,9 @@ function ItemForm({
   };
 
   return (
-    <div className="rounded-3xl border border-stone-border bg-white p-6 shadow-editorial sm:p-10">
+    <div className="border border-line bg-white p-6 sm:p-10">
       {errorMessage && (
-        <div className="mb-6 rounded-2xl border border-terracotta/25 bg-terracotta-tint px-4 py-3 text-sm font-medium text-terracotta">
+        <div className="mb-6 border border-terracotta/30 bg-terracotta-tint px-4 py-3 text-sm font-medium text-terracotta">
           {errorMessage}
         </div>
       )}
@@ -150,7 +150,7 @@ function ItemForm({
         {/* Gallery Upload Column */}
         <div className="space-y-4 lg:col-span-5">
           <div className="flex items-center justify-between">
-            <label className="text-xs font-semibold uppercase tracking-wider text-charcoal-soft">
+            <label className="text-[10px] font-medium uppercase tracking-[0.18em] text-olive">
               Garment Photos * ({totalImages}/5)
             </label>
             <span className="text-[11px] text-charcoal-muted">First photo is cover</span>
@@ -160,7 +160,7 @@ function ItemForm({
             {keptImages.map((url, idx) => (
               <div
                 key={`kept-${url}-${idx}`}
-                className={`relative overflow-hidden rounded-2xl border border-stone-border bg-canvas-subtle ${
+                className={`relative overflow-hidden border border-line bg-canvas-subtle ${
                   idx === 0 ? "col-span-2 aspect-[4/4]" : "aspect-square"
                 }`}
               >
@@ -170,14 +170,14 @@ function ItemForm({
                   className="h-full w-full object-cover"
                 />
                 {idx === 0 && (
-                  <span className="absolute left-2.5 top-2.5 rounded-full bg-forest px-2.5 py-0.5 text-[10px] font-semibold text-white">
+                  <span className="absolute left-2.5 top-2.5 bg-forest px-2.5 py-0.5 text-[10px] font-medium uppercase tracking-[0.14em] text-canvas">
                     Cover
                   </span>
                 )}
                 <button
                   type="button"
                   onClick={() => removeKeptImage(url)}
-                  className="absolute right-2.5 top-2.5 rounded-full bg-charcoal/80 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-terracotta"
+                  className="absolute right-2.5 top-2.5 bg-charcoal/80 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-terracotta"
                 >
                   ✕
                 </button>
@@ -189,7 +189,7 @@ function ItemForm({
               return (
                 <div
                   key={`new-${entry.previewUrl}`}
-                  className={`relative overflow-hidden rounded-2xl border border-stone-border bg-canvas-subtle ${
+                  className={`relative overflow-hidden border border-line bg-canvas-subtle ${
                     isCover ? "col-span-2 aspect-[4/4]" : "aspect-square"
                   }`}
                 >
@@ -199,14 +199,14 @@ function ItemForm({
                     className="h-full w-full object-cover"
                   />
                   {isCover && (
-                    <span className="absolute left-2.5 top-2.5 rounded-full bg-forest px-2.5 py-0.5 text-[10px] font-semibold text-white">
+                    <span className="absolute left-2.5 top-2.5 bg-forest px-2.5 py-0.5 text-[10px] font-medium uppercase tracking-[0.14em] text-canvas">
                       Cover
                     </span>
                   )}
                   <button
                     type="button"
                     onClick={() => removeNewFile(idx)}
-                    className="absolute right-2.5 top-2.5 rounded-full bg-charcoal/80 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-terracotta"
+                    className="absolute right-2.5 top-2.5 bg-charcoal/80 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-terracotta"
                   >
                     ✕
                   </button>
@@ -216,24 +216,24 @@ function ItemForm({
 
             {totalImages < 5 && (
               <label
-                className={`flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-stone-dark bg-canvas-subtle/60 p-5 text-center transition-colors hover:border-forest hover:bg-forest-tint/30 ${
+                className={`flex cursor-pointer flex-col items-center justify-center border border-dashed border-line-strong bg-canvas-subtle/60 p-5 text-center transition-colors hover:border-charcoal hover:bg-canvas-subtle ${
                   totalImages === 0 ? "col-span-2 aspect-[4/4]" : "aspect-square"
                 }`}
               >
-                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-white text-forest shadow-sm">
-                  <svg className="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <div className="flex h-10 w-10 items-center justify-center border border-line bg-white text-forest">
+                  <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path
                       strokeLinecap="round"
                       strokeLinejoin="round"
-                      strokeWidth={1.75}
+                      strokeWidth={1.5}
                       d="M12 4v16m8-8H4"
                     />
                   </svg>
                 </div>
-                <span className="mt-2 font-display text-xs font-bold text-charcoal">
+                <span className="mt-3 text-[11px] font-medium uppercase tracking-[0.16em] text-charcoal">
                   {totalImages === 0 ? "Add Garment Photos" : "Add Photo"}
                 </span>
-                <span className="mt-0.5 text-[11px] text-charcoal-muted">
+                <span className="mt-1 text-[11px] text-charcoal-muted">
                   JPG/PNG · Max 5MB
                 </span>
                 <input

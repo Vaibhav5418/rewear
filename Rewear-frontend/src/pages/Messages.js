@@ -4,7 +4,7 @@ import api, { getErrorMessage } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import { useNotifications } from "../context/NotificationContext";
 import { useToast } from "../context/ToastContext";
-import { FALLBACK_ITEM_IMAGE, getImageUrl } from "../utils/image";
+import { getImageUrl, getRelatedFallbackImage } from "../utils/image";
 
 function Messages() {
   const { user } = useAuth();
@@ -132,26 +132,24 @@ function Messages() {
   };
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8">
-      <div className="mb-6 flex items-end justify-between border-b border-stone-border pb-5">
+    <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 lg:px-10 lg:py-16">
+      <div className="mb-8 flex items-end justify-between border-b border-line pb-5">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-forest">
-            Inbox
-          </p>
-          <h1 className="mt-1 font-display text-3xl font-extrabold text-charcoal">
-            Buyer &amp; Seller Messages
+          <p className="eyebrow-editorial">Direct Correspondence</p>
+          <h1 className="mt-2 font-serif text-4xl font-normal text-charcoal">
+            Client &amp; Seller Messages
           </h1>
         </div>
-        <Link to="/shop" className="btn-secondary px-4 py-2 text-xs">
-          Browse Catalog
+        <Link to="/shop" className="btn-secondary px-5 py-2.5 text-[11px]">
+          Browse Archive
         </Link>
       </div>
 
-      <div className="grid min-h-[540px] grid-cols-1 overflow-hidden rounded-3xl border border-stone-border bg-white shadow-editorial lg:grid-cols-12">
+      <div className="grid min-h-[540px] grid-cols-1 overflow-hidden border border-line bg-white lg:grid-cols-12">
         {/* Threads Sidebar */}
-        <aside className="border-b border-stone-border bg-canvas-subtle/40 lg:col-span-4 lg:border-b-0 lg:border-r">
-          <div className="border-b border-stone-border px-5 py-3.5">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-charcoal-muted">
+        <aside className="border-b border-line bg-canvas-subtle/40 lg:col-span-4 lg:border-b-0 lg:border-r">
+          <div className="border-b border-line px-5 py-3.5">
+            <h2 className="text-[10px] font-medium uppercase tracking-[0.2em] text-olive">
               Conversations ({threads.length})
             </h2>
           </div>
@@ -159,15 +157,15 @@ function Messages() {
           {loadingThreads ? (
             <div className="space-y-3 p-4">
               {[...Array(3)].map((_, idx) => (
-                <div key={idx} className="h-16 animate-pulse rounded-2xl bg-canvas-muted" />
+                <div key={idx} className="h-16 animate-pulse bg-canvas-muted" />
               ))}
             </div>
           ) : threads.length === 0 && !composeRecipientId ? (
-            <div className="p-6 text-center text-sm text-charcoal-muted">
-              No messages yet. Open any piece and click &ldquo;Message Seller&rdquo; to start a chat.
+            <div className="p-8 text-center text-sm text-charcoal-muted">
+              No messages yet. Select any piece and choose &ldquo;Message Seller&rdquo; to inquire.
             </div>
           ) : (
-            <div className="divide-y divide-stone-border">
+            <div className="divide-y divide-line">
               {threads.map((thread) => {
                 const isSelected = thread.threadKey === activeThreadKey;
                 const thumb =
@@ -187,26 +185,27 @@ function Messages() {
                     }`}
                   >
                     <img
-                      src={getImageUrl(thumb)}
+                      src={getImageUrl(thumb, thread.item)}
                       alt={thread.item?.title || "Conversation"}
-                      className="h-12 w-10 shrink-0 rounded-lg border border-stone-border object-cover"
+                      className="h-12 w-10 shrink-0 border border-line object-cover"
                       onError={(e) => {
-                        e.currentTarget.src = FALLBACK_ITEM_IMAGE;
+                        e.currentTarget.onerror = null;
+                        e.currentTarget.src = getRelatedFallbackImage(thread.item);
                       }}
                     />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
-                        <p className="truncate font-display text-sm font-bold text-charcoal">
+                        <p className="truncate font-serif text-lg text-charcoal">
                           {thread.peer?.name || "Member"}
                         </p>
                         {thread.unreadCount > 0 && (
-                          <span className="rounded-full bg-forest px-2 py-0.5 text-[10px] font-bold text-white">
+                          <span className="bg-forest px-2 py-0.5 text-[10px] font-medium text-canvas">
                             {thread.unreadCount}
                           </span>
                         )}
                       </div>
                       {thread.item?.title && (
-                        <p className="truncate text-[11px] font-semibold text-forest">
+                        <p className="truncate text-[10px] uppercase tracking-[0.14em] text-forest">
                           {thread.item.title}
                         </p>
                       )}
@@ -223,17 +222,17 @@ function Messages() {
 
         {/* Active Conversation */}
         <section className="flex flex-col lg:col-span-8">
-          <div className="border-b border-stone-border px-6 py-4">
+          <div className="border-b border-line px-6 py-4">
             {activeThreadMeta ? (
               <div className="flex items-center justify-between gap-4">
                 <div>
-                  <h3 className="font-display text-base font-bold text-charcoal">
+                  <h3 className="font-serif text-xl text-charcoal">
                     {activeThreadMeta.peer?.name || "Member"}
                   </h3>
                   {activeThreadMeta.item && (
                     <Link
                       to={`/item/${activeThreadMeta.item._id}`}
-                      className="text-xs font-semibold text-forest hover:underline"
+                      className="text-[11px] font-medium uppercase tracking-[0.14em] text-forest hover:underline"
                     >
                       Re: {activeThreadMeta.item.title} →
                     </Link>
@@ -242,11 +241,11 @@ function Messages() {
               </div>
             ) : composeRecipientId ? (
               <div>
-                <h3 className="font-display text-base font-bold text-charcoal">
-                  New message to {composeRecipientName}
+                <h3 className="font-serif text-xl text-charcoal">
+                  New inquiry to {composeRecipientName}
                 </h3>
                 {composeItemTitle && (
-                  <p className="text-xs font-semibold text-forest">
+                  <p className="text-[11px] uppercase tracking-[0.14em] text-forest">
                     Re: {composeItemTitle}
                   </p>
                 )}
@@ -260,23 +259,22 @@ function Messages() {
             {messages.length === 0 ? (
               <p className="py-12 text-center text-sm text-charcoal-muted">
                 {activeThreadKey || composeRecipientId
-                  ? "Send a message below to ask about fit, fabric, or shipping."
-                  : "Your conversations will appear here."}
+                  ? "Write below to ask regarding fit, textile composition, or dispatch."
+                  : "Your direct correspondence appears here."}
               </p>
             ) : (
               messages.map((msg) => {
-                const isMine =
-                  (msg.sender?._id || msg.sender) === currentUserId;
+                const isMine = (msg.sender?._id || msg.sender) === currentUserId;
                 return (
                   <div
                     key={msg._id}
                     className={`flex ${isMine ? "justify-end" : "justify-start"}`}
                   >
                     <div
-                      className={`max-w-md rounded-2xl px-4 py-2.5 text-sm ${
+                      className={`max-w-md px-4 py-3 text-sm ${
                         isMine
-                          ? "bg-forest text-white"
-                          : "border border-stone-border bg-white text-charcoal"
+                          ? "border border-forest bg-forest text-canvas"
+                          : "border border-line bg-white text-charcoal"
                       }`}
                     >
                       <p className="leading-relaxed">{msg.text}</p>
@@ -300,7 +298,7 @@ function Messages() {
           {(activeThreadMeta || composeRecipientId) && (
             <form
               onSubmit={handleSend}
-              className="flex gap-3 border-t border-stone-border bg-white p-4"
+              className="flex gap-3 border-t border-line bg-white p-4"
             >
               <input
                 type="text"

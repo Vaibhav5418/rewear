@@ -42,12 +42,12 @@ export function ToastProvider({ children }) {
               ? "border-forest/25 bg-forest text-white"
               : item.type === "error"
               ? "border-terracotta/30 bg-terracotta text-white"
-              : "border-stone-border bg-charcoal text-white";
+              : "border-line bg-charcoal text-white";
 
           return (
             <div
               key={item.id}
-              className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm font-medium shadow-editorial-hover transition-all duration-200 ${styles}`}
+              className={`flex items-center justify-between gap-3 border px-4 py-3 text-xs font-medium tracking-wide shadow-editorial-hover transition-all duration-200 ${styles}`}
             >
               <span>{item.message}</span>
               <button

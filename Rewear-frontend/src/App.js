@@ -29,7 +29,7 @@ const AdminPanel = lazy(() => import("./pages/AdminPanel"));
 function PageFallback() {
   return (
     <div className="flex min-h-[55vh] items-center justify-center">
-      <div className="h-9 w-9 animate-spin rounded-full border-2 border-stone-border border-t-forest" />
+      <div className="h-9 w-9 animate-spin rounded-full border-2 border-line border-t-forest" />
     </div>
   );
 }
@@ -37,14 +37,14 @@ function PageFallback() {
 function NotFound() {
   return (
     <div className="mx-auto flex min-h-[60vh] max-w-xl flex-col items-center justify-center px-4 text-center">
-      <p className="text-xs font-semibold uppercase tracking-wider text-forest">404</p>
-      <h1 className="mt-2 font-display text-3xl font-extrabold text-charcoal">
-        This piece isn&apos;t in our closet
+      <p className="eyebrow-editorial">Archive · 404</p>
+      <h1 className="mt-3 font-serif text-4xl font-normal text-charcoal">
+        This piece isn&apos;t in our archive
       </h1>
-      <p className="mt-2 text-sm text-charcoal-muted">
+      <p className="mt-3 text-sm text-charcoal-muted">
         The page you requested could not be found. Explore our curated storefront instead.
       </p>
-      <Link to="/" className="btn-primary mt-6">
+      <Link to="/" className="btn-primary mt-8">
         Back to Storefront
       </Link>
     </div>

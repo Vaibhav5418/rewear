@@ -43,25 +43,23 @@ function Login() {
   };
 
   return (
-    <div className="mx-auto flex min-h-[75vh] max-w-7xl items-center justify-center px-4 py-12 sm:px-6 lg:px-8">
-      <div className="w-full max-w-md rounded-3xl border border-stone-border bg-white p-8 shadow-editorial sm:p-10">
-        <div className="text-center">
-          <span className="inline-flex rounded-full bg-forest-tint px-3 py-1 text-xs font-semibold uppercase tracking-wider text-forest">
-            Member Sign In
-          </span>
-          <h1 className="mt-4 font-display text-3xl font-extrabold text-charcoal">
-            Welcome back to ReWear
+    <div className="mx-auto flex min-h-[75vh] max-w-7xl items-center justify-center px-4 py-14 sm:px-6 lg:px-10">
+      <div className="w-full max-w-md border border-line bg-white p-8 sm:p-11">
+        <div className="border-b border-line pb-6">
+          <p className="eyebrow-editorial">Member Access</p>
+          <h1 className="mt-3 font-serif text-4xl font-normal text-charcoal">
+            Sign in to REWEAR
           </h1>
           <p className="mt-2 text-sm text-charcoal-muted">
-            Sign in to manage your wardrobe, wallet balance, and curated finds.
+            Access your wardrobe, saved pieces, wallet balance, and order archive.
           </p>
         </div>
 
-        <form onSubmit={handleSubmit} className="mt-8 space-y-4">
+        <form onSubmit={handleSubmit} className="mt-8 space-y-5">
           <div>
             <label
               htmlFor="login-email"
-              className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-charcoal-soft"
+              className="mb-1.5 block text-[10px] font-medium uppercase tracking-[0.18em] text-olive"
             >
               Email Address
             </label>
@@ -81,13 +79,13 @@ function Login() {
             <div className="mb-1.5 flex items-center justify-between">
               <label
                 htmlFor="login-password"
-                className="block text-xs font-semibold uppercase tracking-wider text-charcoal-soft"
+                className="block text-[10px] font-medium uppercase tracking-[0.18em] text-olive"
               >
                 Password
               </label>
               <Link
                 to="/forgot-password"
-                className="text-xs font-semibold text-forest hover:underline"
+                className="text-[11px] font-medium uppercase tracking-[0.12em] text-forest hover:underline"
               >
                 Forgot password?
               </Link>
@@ -106,7 +104,7 @@ function Login() {
               <button
                 type="button"
                 onClick={() => setShowPassword((prev) => !prev)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-charcoal-muted hover:text-charcoal"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-medium uppercase tracking-[0.14em] text-charcoal-muted hover:text-charcoal"
               >
                 {showPassword ? "Hide" : "Show"}
               </button>
@@ -116,15 +114,15 @@ function Login() {
           <button
             type="submit"
             disabled={submitting}
-            className="btn-primary mt-2 w-full py-3.5"
+            className="btn-primary mt-3 w-full py-4"
           >
             {submitting ? "Signing in..." : "Sign In"}
           </button>
         </form>
 
-        <p className="mt-6 text-center text-sm text-charcoal-muted">
-          New to ReWear?{" "}
-          <Link to="/register" className="font-semibold text-forest hover:underline">
+        <p className="mt-7 border-t border-line pt-5 text-center text-xs text-charcoal-muted">
+          New to REWEAR?{" "}
+          <Link to="/register" className="font-medium uppercase tracking-[0.12em] text-forest underline underline-offset-4">
             Create an account
           </Link>
         </p>

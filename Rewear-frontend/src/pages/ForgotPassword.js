@@ -8,7 +8,7 @@ function ForgotPassword() {
   const navigate = useNavigate();
   const toast = useToast();
 
-  const [step, setStep] = useState(1); // 1: Email, 2: OTP, 3: New Password
+  const [step, setStep] = useState(1);
   const [email, setEmail] = useState("");
   const [otp, setOtp] = useState("");
   const [resetToken, setResetToken] = useState("");
@@ -90,13 +90,11 @@ function ForgotPassword() {
   };
 
   return (
-    <div className="mx-auto flex min-h-[75vh] max-w-7xl items-center justify-center px-4 py-12 sm:px-6 lg:px-8">
-      <div className="w-full max-w-md rounded-3xl border border-stone-border bg-white p-8 shadow-editorial sm:p-10">
-        <div className="text-center">
-          <span className="inline-flex rounded-full bg-forest-tint px-3 py-1 text-xs font-semibold uppercase tracking-wider text-forest">
-            Step {step} of 3 · Account Recovery
-          </span>
-          <h1 className="mt-4 font-display text-3xl font-extrabold text-charcoal">
+    <div className="mx-auto flex min-h-[75vh] max-w-7xl items-center justify-center px-4 py-14 sm:px-6 lg:px-10">
+      <div className="w-full max-w-md border border-line bg-white p-8 sm:p-11">
+        <div className="border-b border-line pb-6">
+          <p className="eyebrow-editorial">Step {step} of 3 · Account Recovery</p>
+          <h1 className="mt-3 font-serif text-4xl font-normal text-charcoal">
             Reset Password
           </h1>
           <p className="mt-2 text-sm text-charcoal-muted">
@@ -108,13 +106,13 @@ function ForgotPassword() {
           </p>
         </div>
 
-        {/* Step 1: Request OTP */}
+        {/* Step 1 */}
         {step === 1 && (
-          <form onSubmit={handleRequestOtp} className="mt-8 space-y-4">
+          <form onSubmit={handleRequestOtp} className="mt-8 space-y-5">
             <div>
               <label
                 htmlFor="fp-email"
-                className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-charcoal-soft"
+                className="mb-1.5 block text-[10px] font-medium uppercase tracking-[0.18em] text-olive"
               >
                 Email Address
               </label>
@@ -129,27 +127,23 @@ function ForgotPassword() {
               />
             </div>
 
-            <button
-              type="submit"
-              disabled={submitting}
-              className="btn-primary w-full py-3.5"
-            >
+            <button type="submit" disabled={submitting} className="btn-primary w-full py-4">
               {submitting ? "Sending Code..." : "Send Verification OTP"}
             </button>
           </form>
         )}
 
-        {/* Step 2: Verify OTP */}
+        {/* Step 2 */}
         {step === 2 && (
-          <form onSubmit={handleVerifyOtp} className="mt-8 space-y-4">
-            <div className="rounded-2xl border border-stone-border bg-canvas-subtle p-4 text-xs text-charcoal-soft">
+          <form onSubmit={handleVerifyOtp} className="mt-8 space-y-5">
+            <div className="border border-line bg-canvas-subtle p-4 text-xs text-charcoal-soft">
               Code requested for <strong className="text-charcoal">{email}</strong>. Expires in 10 minutes.
             </div>
 
             <div>
               <label
                 htmlFor="fp-otp"
-                className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-charcoal-soft"
+                className="mb-1.5 block text-[10px] font-medium uppercase tracking-[0.18em] text-olive"
               >
                 6-Digit Verification Code
               </label>
@@ -162,14 +156,14 @@ function ForgotPassword() {
                 onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))}
                 placeholder="123456"
                 required
-                className="input-editorial text-center text-lg font-bold tracking-[0.35em]"
+                className="input-editorial text-center text-lg font-medium tracking-[0.35em]"
               />
             </div>
 
             <button
               type="submit"
               disabled={submitting || otp.length < 6}
-              className="btn-primary w-full py-3.5"
+              className="btn-primary w-full py-4"
             >
               {submitting ? "Verifying..." : "Verify Code"}
             </button>
@@ -178,7 +172,7 @@ function ForgotPassword() {
               <button
                 type="button"
                 onClick={() => setStep(1)}
-                className="font-medium text-charcoal-muted hover:text-charcoal"
+                className="text-charcoal-muted hover:text-charcoal"
               >
                 ← Change email
               </button>
@@ -187,7 +181,7 @@ function ForgotPassword() {
                 type="button"
                 disabled={cooldown > 0 || submitting}
                 onClick={() => handleRequestOtp()}
-                className="font-semibold text-forest disabled:text-charcoal-muted"
+                className="font-medium uppercase tracking-[0.12em] text-forest disabled:text-charcoal-muted"
               >
                 {cooldown > 0 ? `Resend in ${cooldown}s` : "Resend OTP"}
               </button>
@@ -195,13 +189,13 @@ function ForgotPassword() {
           </form>
         )}
 
-        {/* Step 3: Set New Password */}
+        {/* Step 3 */}
         {step === 3 && (
-          <form onSubmit={handleResetPassword} className="mt-8 space-y-4">
+          <form onSubmit={handleResetPassword} className="mt-8 space-y-5">
             <div>
               <label
                 htmlFor="fp-new-pwd"
-                className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-charcoal-soft"
+                className="mb-1.5 block text-[10px] font-medium uppercase tracking-[0.18em] text-olive"
               >
                 New Password
               </label>
@@ -218,7 +212,7 @@ function ForgotPassword() {
                 <button
                   type="button"
                   onClick={() => setShowPassword((prev) => !prev)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-charcoal-muted hover:text-charcoal"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-medium uppercase tracking-[0.14em] text-charcoal-muted hover:text-charcoal"
                 >
                   {showPassword ? "Hide" : "Show"}
                 </button>
@@ -228,7 +222,7 @@ function ForgotPassword() {
             <div>
               <label
                 htmlFor="fp-confirm-pwd"
-                className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-charcoal-soft"
+                className="mb-1.5 block text-[10px] font-medium uppercase tracking-[0.18em] text-olive"
               >
                 Confirm New Password
               </label>
@@ -243,15 +237,15 @@ function ForgotPassword() {
               />
             </div>
 
-            <ul className="space-y-1 rounded-2xl border border-stone-border bg-canvas-subtle p-3.5 text-xs">
+            <ul className="space-y-1.5 border border-line bg-canvas-subtle p-4 text-xs">
               {checks.map((check) => (
                 <li
                   key={check.id}
                   className={`flex items-center gap-2 ${
-                    check.pass ? "font-semibold text-forest" : "text-charcoal-muted"
+                    check.pass ? "font-medium text-forest" : "text-charcoal-muted"
                   }`}
                 >
-                  <span>{check.pass ? "✓" : "•"}</span>
+                  <span>{check.pass ? "✓" : "·"}</span>
                   <span>{check.label}</span>
                 </li>
               ))}
@@ -260,16 +254,16 @@ function ForgotPassword() {
             <button
               type="submit"
               disabled={submitting || !isStrong}
-              className="btn-primary w-full py-3.5"
+              className="btn-primary w-full py-4"
             >
               {submitting ? "Updating Password..." : "Reset Password"}
             </button>
           </form>
         )}
 
-        <p className="mt-6 text-center text-sm text-charcoal-muted">
+        <p className="mt-7 border-t border-line pt-5 text-center text-xs text-charcoal-muted">
           Remembered your password?{" "}
-          <Link to="/login" className="font-semibold text-forest hover:underline">
+          <Link to="/login" className="font-medium uppercase tracking-[0.12em] text-forest underline underline-offset-4">
             Sign in
           </Link>
         </p>

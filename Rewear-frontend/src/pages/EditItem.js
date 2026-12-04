@@ -80,8 +80,8 @@ function EditItem() {
 
   if (loading || !item) {
     return (
-      <div className="mx-auto max-w-4xl px-4 py-12 sm:px-6 lg:px-8">
-        <div className="h-96 animate-pulse rounded-3xl border border-stone-border bg-white" />
+      <div className="mx-auto max-w-4xl px-4 py-14 sm:px-6 lg:px-10">
+        <div className="h-96 animate-pulse border border-line bg-white" />
       </div>
     );
   }
@@ -94,21 +94,19 @@ function EditItem() {
       : [];
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6 lg:px-8 lg:py-12">
-      <div className="mb-8 flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+    <div className="mx-auto max-w-4xl px-4 py-12 sm:px-6 lg:px-10 lg:py-16">
+      <div className="mb-10 flex flex-col justify-between gap-4 border-b border-line pb-6 sm:flex-row sm:items-end">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-forest">
-            Seller Studio
-          </p>
-          <h1 className="mt-1 font-display text-3xl font-extrabold text-charcoal">
+          <p className="eyebrow-editorial">Seller Studio</p>
+          <h1 className="mt-2 font-serif text-4xl font-normal text-charcoal">
             Edit Listing
           </h1>
-          <p className="mt-1.5 text-sm text-charcoal-muted">
-            Update photos, measurements, or pricing for &ldquo;{item.title}&rdquo;.
+          <p className="mt-2 text-sm text-charcoal-muted">
+            Refine photography, measurements, or pricing for &ldquo;{item.title}&rdquo;.
           </p>
         </div>
 
-        <Link to="/dashboard" className="btn-secondary px-4 py-2 text-xs">
+        <Link to="/dashboard" className="btn-secondary px-5 py-2.5 text-[11px]">
           ← Back to Wardrobe
         </Link>
       </div>

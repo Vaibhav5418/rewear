@@ -16,10 +16,11 @@ const DEFAULT_CATEGORIES = [
 ];
 
 const DEFAULT_CONDITIONS = ["New with Tags", "Like New", "Good", "Fair"];
+const GENDER_FILTERS = ["Women", "Men", "Unisex"];
 
 const SORT_OPTIONS = [
-  { value: "newest", label: "Newest First" },
-  { value: "popular", label: "Most Popular" },
+  { value: "newest", label: "Newest Arrivals" },
+  { value: "popular", label: "Most Saved" },
   { value: "price_asc", label: "Price: Low to High" },
   { value: "price_desc", label: "Price: High to Low" },
 ];
@@ -47,6 +48,7 @@ function Shop() {
 
   const search = searchParams.get("search") || "";
   const category = searchParams.get("category") || "";
+  const gender = searchParams.get("gender") || "";
   const size = searchParams.get("size") || "";
   const condition = searchParams.get("condition") || "";
   const minPrice = searchParams.get("minPrice") || "";
@@ -97,6 +99,7 @@ function Shop() {
     };
     if (search) params.search = search;
     if (category) params.category = category;
+    if (gender) params.gender = gender;
     if (size) params.size = size;
     if (condition) params.condition = condition;
     if (minPrice) params.minPrice = minPrice;
@@ -128,7 +131,7 @@ function Shop() {
     return () => {
       isMounted = false;
     };
-  }, [authLoading, currentUserId, search, category, size, condition, minPrice, maxPrice, sort, page]);
+  }, [authLoading, currentUserId, search, category, gender, size, condition, minPrice, maxPrice, sort, page]);
 
   const updateFilter = (key, value) => {
     const next = new URLSearchParams(searchParams);
@@ -166,33 +169,49 @@ function Shop() {
   const activeChips = useMemo(() => {
     const chips = [];
     if (search) chips.push({ key: "search", label: `Search: "${search}"` });
+    if (gender) chips.push({ key: "gender", label: `Edit: ${gender}` });
     if (category) chips.push({ key: "category", label: `Category: ${category}` });
     if (size) chips.push({ key: "size", label: `Size: ${size}` });
     if (condition) chips.push({ key: "condition", label: `Condition: ${condition}` });
     if (minPrice) chips.push({ key: "minPrice", label: `Min Rs. ${minPrice}` });
     if (maxPrice) chips.push({ key: "maxPrice", label: `Max Rs. ${maxPrice}` });
     return chips;
-  }, [search, category, size, condition, minPrice, maxPrice]);
+  }, [search, gender, category, size, condition, minPrice, maxPrice]);
 
   const renderFilterControls = () => (
-    <div className="space-y-6">
-      {/* Category */}
+    <div className="space-y-7">
+      {/* Department / Gender */}
       <div>
-        <h3 className="text-xs font-semibold uppercase tracking-wider text-charcoal-muted">
+        <h3 className="text-[10px] font-medium uppercase tracking-[0.2em] text-olive">
+          Department
+        </h3>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {GENDER_FILTERS.map((gen) => {
+            const active = gender.toLowerCase() === gen.toLowerCase();
+            return (
+              <button
+                key={gen}
+                type="button"
+                onClick={() => updateFilter("gender", active ? "" : gen)}
+                className={`border px-3 py-1.5 text-[11px] font-medium uppercase tracking-[0.14em] transition-colors ${
+                  active
+                    ? "border-forest bg-forest text-canvas"
+                    : "border-line bg-white text-charcoal-soft hover:border-charcoal"
+                }`}
+              >
+                {gen}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Category */}
+      <div className="border-t border-line pt-6">
+        <h3 className="text-[10px] font-medium uppercase tracking-[0.2em] text-olive">
           Category
         </h3>
         <div className="mt-3 flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={() => updateFilter("category", "")}
-            className={`rounded-full px-3 py-1.5 text-xs font-semibold transition-colors ${
-              !category
-                ? "bg-forest text-white"
-                : "border border-stone-border bg-white text-charcoal-soft hover:border-forest"
-            }`}
-          >
-            All
-          </button>
           {filterMeta.categories.map((cat) => (
             <button
               key={cat}
@@ -200,10 +219,10 @@ function Shop() {
               onClick={() =>
                 updateFilter("category", category.toLowerCase() === cat.toLowerCase() ? "" : cat)
               }
-              className={`rounded-full px-3 py-1.5 text-xs font-semibold transition-colors ${
+              className={`border px-3 py-1.5 text-[11px] font-medium uppercase tracking-[0.14em] transition-colors ${
                 category.toLowerCase() === cat.toLowerCase()
-                  ? "bg-forest text-white"
-                  : "border border-stone-border bg-white text-charcoal-soft hover:border-forest"
+                  ? "border-forest bg-forest text-canvas"
+                  : "border-line bg-white text-charcoal-soft hover:border-charcoal"
               }`}
             >
               {cat}
@@ -213,11 +232,11 @@ function Shop() {
       </div>
 
       {/* Condition */}
-      <div className="border-t border-stone-border pt-5">
-        <h3 className="text-xs font-semibold uppercase tracking-wider text-charcoal-muted">
+      <div className="border-t border-line pt-6">
+        <h3 className="text-[10px] font-medium uppercase tracking-[0.2em] text-olive">
           Condition
         </h3>
-        <div className="mt-3 space-y-2">
+        <div className="mt-3 space-y-2.5">
           {filterMeta.conditions.map((cond) => {
             const active = condition.toLowerCase() === cond.toLowerCase();
             return (
@@ -227,9 +246,9 @@ function Shop() {
                   name="condition"
                   checked={active}
                   onChange={() => updateFilter("condition", cond)}
-                  className="h-4 w-4 accent-forest"
+                  className="h-3.5 w-3.5 accent-forest"
                 />
-                <span className={active ? "font-semibold text-forest" : "text-charcoal-soft"}>
+                <span className={active ? "font-medium text-forest" : "text-charcoal-soft"}>
                   {cond}
                 </span>
               </label>
@@ -239,7 +258,7 @@ function Shop() {
             <button
               type="button"
               onClick={() => updateFilter("condition", "")}
-              className="text-xs font-semibold text-forest hover:underline"
+              className="text-[11px] font-medium uppercase tracking-[0.14em] text-forest underline underline-offset-4"
             >
               Any condition
             </button>
@@ -249,8 +268,8 @@ function Shop() {
 
       {/* Size */}
       {filterMeta.sizes.length > 0 && (
-        <div className="border-t border-stone-border pt-5">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-charcoal-muted">
+        <div className="border-t border-line pt-6">
+          <h3 className="text-[10px] font-medium uppercase tracking-[0.2em] text-olive">
             Size
           </h3>
           <div className="mt-3 flex flex-wrap gap-2">
@@ -261,10 +280,10 @@ function Shop() {
                   key={sz}
                   type="button"
                   onClick={() => updateFilter("size", active ? "" : sz)}
-                  className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  className={`border px-3 py-1.5 text-xs font-medium transition-colors ${
                     active
-                      ? "bg-forest text-white"
-                      : "border border-stone-border bg-white text-charcoal-soft hover:border-forest"
+                      ? "border-forest bg-forest text-canvas"
+                      : "border-line bg-white text-charcoal-soft hover:border-charcoal"
                   }`}
                 >
                   {sz}
@@ -276,8 +295,8 @@ function Shop() {
       )}
 
       {/* Price Range */}
-      <form onSubmit={applyPriceFilter} className="border-t border-stone-border pt-5">
-        <h3 className="text-xs font-semibold uppercase tracking-wider text-charcoal-muted">
+      <form onSubmit={applyPriceFilter} className="border-t border-line pt-6">
+        <h3 className="text-[10px] font-medium uppercase tracking-[0.2em] text-olive">
           Price Range (Rs.)
         </h3>
         <div className="mt-3 grid grid-cols-2 gap-2">
@@ -298,7 +317,7 @@ function Shop() {
             className="input-editorial py-2 text-xs"
           />
         </div>
-        <button type="submit" className="btn-secondary mt-3 w-full py-2 text-xs">
+        <button type="submit" className="btn-secondary mt-3 w-full py-2.5 text-[11px]">
           Apply Price
         </button>
       </form>
@@ -306,20 +325,18 @@ function Shop() {
   );
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
-      {/* Header & Top Toolbar */}
-      <div className="flex flex-col justify-between gap-4 border-b border-stone-border pb-6 md:flex-row md:items-end">
+    <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-10 lg:py-16">
+      {/* Editorial Catalog Header */}
+      <div className="flex flex-col justify-between gap-6 border-b border-line pb-8 md:flex-row md:items-end">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-forest">
-            Curated Catalog
-          </p>
-          <h1 className="mt-1 font-display text-3xl font-extrabold text-charcoal">
-            Shop Pre-Loved Fashion
+          <p className="eyebrow-editorial">Curated Archive</p>
+          <h1 className="mt-2 font-serif text-4xl font-normal text-charcoal sm:text-5xl">
+            {gender ? `${gender}'s Collection` : category ? category : "The Collection"}
           </h1>
-          <p className="mt-1 text-sm text-charcoal-muted">
+          <p className="mt-2 text-xs uppercase tracking-[0.14em] text-charcoal-muted">
             {loading
-              ? "Searching wardrobe..."
-              : `${pagination.total} verified ${pagination.total === 1 ? "piece" : "pieces"} available`}
+              ? "Searching archive..."
+              : `${pagination.total} verified ${pagination.total === 1 ? "piece" : "pieces"}`}
           </p>
         </div>
 
@@ -329,12 +346,12 @@ function Shop() {
               type="search"
               value={searchDraft}
               onChange={(e) => setSearchDraft(e.target.value)}
-              placeholder="Search title, tag, brand..."
-              className="input-editorial rounded-r-none py-2.5 sm:w-64"
+              placeholder="Search designer, fabric, silhouette..."
+              className="input-editorial border-r-0 py-2.5 sm:w-64"
             />
             <button
               type="submit"
-              className="rounded-r-xl bg-forest px-4 text-xs font-semibold text-white transition-colors hover:bg-forest-hover"
+              className="border border-forest bg-forest px-5 text-[11px] font-medium uppercase tracking-[0.16em] text-canvas transition-colors hover:bg-forest-hover"
             >
               Search
             </button>
@@ -344,7 +361,7 @@ function Shop() {
             value={sort}
             onChange={(e) => updateFilter("sort", e.target.value)}
             aria-label="Sort items"
-            className="input-editorial w-auto py-2.5 text-xs font-semibold"
+            className="input-editorial w-auto py-2.5 text-xs font-medium"
           >
             {SORT_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>
@@ -356,7 +373,7 @@ function Shop() {
           <button
             type="button"
             onClick={() => setMobileFiltersOpen((prev) => !prev)}
-            className="btn-secondary px-4 py-2.5 text-xs lg:hidden"
+            className="btn-secondary px-4 py-2.5 text-[11px] lg:hidden"
           >
             Filters {activeChips.length > 0 ? `(${activeChips.length})` : ""}
           </button>
@@ -365,13 +382,13 @@ function Shop() {
 
       {/* Active Filter Chips */}
       {activeChips.length > 0 && (
-        <div className="mt-4 flex flex-wrap items-center gap-2">
+        <div className="mt-5 flex flex-wrap items-center gap-2.5">
           {activeChips.map((chip) => (
             <button
               key={chip.key}
               type="button"
               onClick={() => updateFilter(chip.key, "")}
-              className="inline-flex items-center gap-1.5 rounded-full bg-forest-tint px-3 py-1 text-xs font-semibold text-forest transition-colors hover:bg-forest-sage"
+              className="inline-flex items-center gap-2 border border-line bg-canvas-subtle px-3 py-1 text-[11px] font-medium uppercase tracking-[0.12em] text-charcoal transition-colors hover:border-charcoal"
             >
               <span>{chip.label}</span>
               <span>×</span>
@@ -380,7 +397,7 @@ function Shop() {
           <button
             type="button"
             onClick={clearAllFilters}
-            className="text-xs font-semibold text-charcoal-muted underline-offset-4 hover:text-charcoal hover:underline"
+            className="text-[11px] font-medium uppercase tracking-[0.14em] text-forest underline underline-offset-4"
           >
             Clear all
           </button>
@@ -388,17 +405,17 @@ function Shop() {
       )}
 
       {/* Main Content Grid */}
-      <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-12">
+      <div className="mt-10 grid grid-cols-1 gap-10 lg:grid-cols-12">
         {/* Desktop Sidebar */}
         <aside className="hidden lg:col-span-3 lg:block">
-          <div className="sticky top-28 rounded-3xl border border-stone-border bg-white p-6 shadow-editorial">
-            <div className="mb-5 flex items-center justify-between">
-              <h2 className="font-display text-base font-bold text-charcoal">Filters</h2>
+          <div className="sticky top-28 border border-line bg-white p-6">
+            <div className="mb-6 flex items-center justify-between border-b border-line pb-3">
+              <h2 className="font-serif text-xl text-charcoal">Refine</h2>
               {activeChips.length > 0 && (
                 <button
                   type="button"
                   onClick={clearAllFilters}
-                  className="text-xs font-semibold text-forest hover:underline"
+                  className="text-[11px] font-medium uppercase tracking-[0.14em] text-forest hover:underline"
                 >
                   Reset
                 </button>
@@ -410,13 +427,13 @@ function Shop() {
 
         {/* Mobile Filter Drawer */}
         {mobileFiltersOpen && (
-          <div className="rounded-3xl border border-stone-border bg-white p-6 shadow-editorial lg:hidden">
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="font-display text-base font-bold text-charcoal">Filters</h2>
+          <div className="border border-line bg-white p-6 lg:hidden">
+            <div className="mb-4 flex items-center justify-between border-b border-line pb-3">
+              <h2 className="font-serif text-xl text-charcoal">Refine</h2>
               <button
                 type="button"
                 onClick={() => setMobileFiltersOpen(false)}
-                className="text-xs font-semibold text-charcoal-muted"
+                className="text-[11px] uppercase tracking-[0.14em] text-charcoal-muted"
               >
                 Close ✕
               </button>
@@ -428,40 +445,36 @@ function Shop() {
         {/* Results */}
         <div className="lg:col-span-9">
           {loading ? (
-            <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3">
+            <div className="grid grid-cols-1 gap-x-6 gap-y-10 sm:grid-cols-2 xl:grid-cols-3">
               {[...Array(6)].map((_, idx) => (
-                <div
-                  key={idx}
-                  className="overflow-hidden rounded-2xl border border-stone-border bg-white"
-                >
-                  <div className="aspect-[4/5] animate-pulse bg-canvas-muted" />
-                  <div className="space-y-3 p-4">
-                    <div className="h-3 w-20 animate-pulse rounded bg-canvas-muted" />
-                    <div className="h-4 w-3/4 animate-pulse rounded bg-canvas-muted" />
-                    <div className="h-5 w-1/3 animate-pulse rounded bg-canvas-muted" />
+                <div key={idx}>
+                  <div className="aspect-[3/4] animate-pulse border border-line bg-canvas-subtle" />
+                  <div className="mt-3 space-y-2">
+                    <div className="h-3 w-20 animate-pulse bg-canvas-muted" />
+                    <div className="h-4 w-3/4 animate-pulse bg-canvas-muted" />
                   </div>
                 </div>
               ))}
             </div>
           ) : error ? (
-            <div className="rounded-3xl border border-terracotta/25 bg-terracotta-tint p-8 text-center">
-              <p className="font-display text-lg font-bold text-charcoal">{error}</p>
+            <div className="border border-terracotta/30 bg-terracotta-tint p-8 text-center">
+              <p className="font-serif text-xl text-charcoal">{error}</p>
             </div>
           ) : items.length === 0 ? (
-            <div className="rounded-3xl border border-stone-border bg-white p-12 text-center shadow-editorial">
-              <h3 className="font-display text-xl font-bold text-charcoal">
-                No matching pieces found
+            <div className="border border-line bg-white p-14 text-center">
+              <h3 className="font-serif text-2xl text-charcoal">
+                No pieces match your current criteria
               </h3>
               <p className="mx-auto mt-2 max-w-md text-sm text-charcoal-muted">
-                Try broadening your price range, size, or search keywords.
+                Adjust your price range, size, or department filters to explore more of the archive.
               </p>
-              <button type="button" onClick={clearAllFilters} className="btn-primary mt-6">
+              <button type="button" onClick={clearAllFilters} className="btn-primary mt-7">
                 Reset All Filters
               </button>
             </div>
           ) : (
             <>
-              <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3">
+              <div className="grid grid-cols-1 gap-x-6 gap-y-10 sm:grid-cols-2 xl:grid-cols-3">
                 {items.map((item) => (
                   <ProductCard key={item._id} item={item} />
                 ))}
@@ -469,12 +482,12 @@ function Shop() {
 
               {/* Pagination */}
               {pagination.totalPages > 1 && (
-                <div className="mt-10 flex items-center justify-center gap-2">
+                <div className="mt-12 flex items-center justify-center gap-2 border-t border-line pt-8">
                   <button
                     type="button"
                     disabled={page <= 1}
                     onClick={() => updateFilter("page", String(page - 1))}
-                    className="btn-secondary px-4 py-2 text-xs"
+                    className="btn-secondary px-4 py-2 text-[11px]"
                   >
                     ← Prev
                   </button>
@@ -486,10 +499,10 @@ function Shop() {
                         key={p}
                         type="button"
                         onClick={() => updateFilter("page", String(p))}
-                        className={`h-9 w-9 rounded-full text-xs font-semibold transition-colors ${
+                        className={`h-9 w-9 border text-xs font-medium transition-colors ${
                           p === page
-                            ? "bg-forest text-white"
-                            : "border border-stone-border bg-white text-charcoal-soft hover:border-forest"
+                            ? "border-forest bg-forest text-canvas"
+                            : "border-line bg-white text-charcoal-soft hover:border-charcoal"
                         }`}
                       >
                         {p}
@@ -501,7 +514,7 @@ function Shop() {
                     type="button"
                     disabled={page >= pagination.totalPages}
                     onClick={() => updateFilter("page", String(page + 1))}
-                    className="btn-secondary px-4 py-2 text-xs"
+                    className="btn-secondary px-4 py-2 text-[11px]"
                   >
                     Next →
                   </button>
