@@ -35,6 +35,36 @@ const PORT = process.env.PORT || 5000;
 const BASE_URL = process.env.BASE_URL;
 const FRONTEND_URL = process.env.FRONTEND_URL;
 
+const isTestEnv = () =>
+  process.env.NODE_ENV === "test" || Boolean(process.env.NODE_TEST_CONTEXT);
+
+let dbConnectPromise = null;
+const connectDB = async () => {
+  if (mongoose.connection.readyState === 1) {
+    return mongoose.connection;
+  }
+  if (!process.env.MONGO_URI) {
+    throw new Error("MONGO_URI environment variable is not configured");
+  }
+  if (!dbConnectPromise) {
+    dbConnectPromise = mongoose
+      .connect(process.env.MONGO_URI, {
+        serverSelectionTimeoutMS: 8000,
+      })
+      .then((conn) => {
+        console.log("✅ Connected to MongoDB");
+        return conn;
+      })
+      .catch((err) => {
+        dbConnectPromise = null;
+        console.error("❌ MongoDB connection error:", err.message);
+        throw err;
+      });
+  }
+  return dbConnectPromise;
+};
+app.connectDB = connectDB;
+
 // CORS: allowlist support (comma-separated env FRONTEND_URLS or single FRONTEND_URL)
 const createOriginChecker = (rawOrigins = process.env.FRONTEND_URLS || FRONTEND_URL || "") => {
   const allowedOrigins = String(rawOrigins)
@@ -122,14 +152,38 @@ app.get("/api/docs", (req, res) => {
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   res.send(swaggerHtml);
 });
-app.get("/api/health", (req, res) =>
+app.get("/api/health", async (req, res) => {
+  let dbError = null;
+  if (!isTestEnv() && mongoose.connection.readyState !== 1) {
+    try {
+      await connectDB();
+    } catch (err) {
+      dbError = err.message;
+    }
+  }
   res.json({
     status: "ok",
     uptimeSeconds: Math.round(process.uptime()),
     dbState: mongoose.connection.readyState,
-  })
-);
+    ...(dbError ? { dbError } : {}),
+  });
+});
 app.use("/api", apiRateLimiter);
+app.use("/api", async (req, res, next) => {
+  if (isTestEnv()) return next();
+  if (req.path === "/health" || req.path === "/docs" || req.path === "/docs.json") {
+    return next();
+  }
+  try {
+    await connectDB();
+    return next();
+  } catch (err) {
+    console.error("❌ Database unavailable for request:", err.message);
+    return res.status(503).json({
+      message: "Database connection failed. Please check MONGO_URI and Atlas network access.",
+    });
+  }
+});
 app.use("/api/auth", authRateLimiter, authRoutes);
 app.use("/api/items", itemRoutes);
 app.use("/api/users", userRoutes);
@@ -150,8 +204,7 @@ if (require.main === module) {
   validateEnv();
   let server = null;
 
-  mongoose
-    .connect(process.env.MONGO_URI)
+  connectDB()
     .then(() => {
       startReservationSweeper();
       const displayUrl = BASE_URL
