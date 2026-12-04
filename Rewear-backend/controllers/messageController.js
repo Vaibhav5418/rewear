@@ -20,8 +20,8 @@ exports.getThreads = async (req, res) => {
   try {
     const rawUserId = req.user._id;
     const matchUserId = toObjectIdIfValid(rawUserId);
-    const page = Math.max(1, parseInt(req.query?.page, 10) || 1);
-    const limit = Math.min(50, Math.max(1, parseInt(req.query?.limit, 10) || 25));
+    const page = Math.max(1, Number.parseInt(req.query?.page, 10) || 1);
+    const limit = Math.min(50, Math.max(1, Number.parseInt(req.query?.limit, 10) || 25));
     const skip = (page - 1) * limit;
 
     const aggregated = await Message.aggregate([

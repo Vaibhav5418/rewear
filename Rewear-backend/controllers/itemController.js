@@ -225,8 +225,8 @@ exports.getAllItems = async (req, res) => {
       return res.json(items);
     }
 
-    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
-    const limit = Math.min(48, Math.max(1, parseInt(req.query.limit, 10) || 12));
+    const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(48, Math.max(1, Number.parseInt(req.query.limit, 10) || 12));
     const skip = (page - 1) * limit;
 
     const [items, total] = await Promise.all([
@@ -257,7 +257,7 @@ exports.getAllItems = async (req, res) => {
 // ✅ Get trending items (cached for guest browsing)
 exports.getTrendingItems = async (req, res) => {
   try {
-    const limit = Math.min(20, Math.max(1, parseInt(req.query.limit, 10) || 4));
+    const limit = Math.min(20, Math.max(1, Number.parseInt(req.query.limit, 10) || 4));
     const isGuest = req.query.includeOwn !== "true" && !req.user?._id;
     const cacheKey = `catalog:trending:${limit}`;
 
@@ -291,7 +291,7 @@ exports.getTrendingItems = async (req, res) => {
 // ✅ Personalized recommendations (based on user's wishlist categories/tags or popular items)
 exports.getRecommendations = async (req, res) => {
   try {
-    const limit = Math.min(12, Math.max(1, parseInt(req.query.limit, 10) || 4));
+    const limit = Math.min(12, Math.max(1, Number.parseInt(req.query.limit, 10) || 4));
     const baseQuery = { isApproved: true, status: "available" };
     let preferredCategories = [];
 
@@ -476,8 +476,8 @@ exports.getUserItems = async (req, res) => {
       return res.status(401).json({ message: "User not authenticated" });
     }
 
-    const page = Math.max(1, parseInt(req.query?.page, 10) || 1);
-    const limit = Math.min(100, Math.max(1, parseInt(req.query?.limit, 10) || 50));
+    const page = Math.max(1, Number.parseInt(req.query?.page, 10) || 1);
+    const limit = Math.min(100, Math.max(1, Number.parseInt(req.query?.limit, 10) || 50));
     const skip = (page - 1) * limit;
 
     if (req.query?.paginated === "true") {
@@ -966,7 +966,7 @@ exports.handleSwapOrRedeem = async (req, res) => {
       title: "You made a sale!",
       body: `Order #${createdOrder._id.toString().slice(-6)} confirmed. Rs. ${redeemCost} credited.`,
       link: "/orders",
-    });
+    }).catch(() => {});
 
     if (sellerAfter && process.env.EMAIL_USER && process.env.EMAIL_PASS) {
       sendPurchaseEmailToSeller({

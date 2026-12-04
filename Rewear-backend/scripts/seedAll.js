@@ -351,7 +351,9 @@ const USER_PROFILES_DEFAULTS = [
 ];
 
 const buildThreadKey = (userA, userB, itemId) => {
-  const pair = [String(userA), String(userB)].sort().join(":");
+  const pair = [String(userA), String(userB)]
+    .sort((a, b) => a.localeCompare(b))
+    .join(":");
   return itemId ? `${pair}:${String(itemId)}` : pair;
 };
 

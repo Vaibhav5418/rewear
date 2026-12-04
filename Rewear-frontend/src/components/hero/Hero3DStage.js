@@ -149,9 +149,11 @@ function Hero3DStage({ activeGender }) {
               : ""
           )
           .catch(() => ""),
-      ]).then(([women, men]) => {
-        if (women || men) setGlbUrls({ women, men });
-      });
+      ])
+        .then(([women, men]) => {
+          if (women || men) setGlbUrls({ women, men });
+        })
+        .catch(() => {});
     }
   }, []);
 

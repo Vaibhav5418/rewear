@@ -52,7 +52,7 @@ const parseRespFrame = (buf, offset = 0) => {
     return { value: Number(line), nextOffset: afterLine };
   }
   if (prefix === "$") {
-    const len = parseInt(line, 10);
+    const len = Number.parseInt(line, 10);
     if (len === -1) {
       return { value: null, nextOffset: afterLine };
     }
@@ -64,7 +64,7 @@ const parseRespFrame = (buf, offset = 0) => {
     };
   }
   if (prefix === "*") {
-    const count = parseInt(line, 10);
+    const count = Number.parseInt(line, 10);
     if (count === -1) {
       return { value: null, nextOffset: afterLine };
     }

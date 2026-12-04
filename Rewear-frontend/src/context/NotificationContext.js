@@ -20,7 +20,10 @@ function buildValidatedStreamUrl(baseUrl, rawTicket) {
   try {
     const originBase =
       typeof window !== "undefined" ? window.location.origin : "http://localhost";
-    const normalizedBase = String(baseUrl || "").replace(/\/+$/, "");
+    let normalizedBase = String(baseUrl || "");
+    while (normalizedBase.endsWith("/")) {
+      normalizedBase = normalizedBase.slice(0, -1);
+    }
     const streamUrl = new URL(`${normalizedBase}/notifications/stream`, originBase);
     if (streamUrl.protocol !== "http:" && streamUrl.protocol !== "https:") {
       return null;
@@ -56,7 +59,7 @@ export function NotificationProvider({ children }) {
   }, [isAuthenticated]);
 
   useEffect(() => {
-    refreshNotifications();
+    void refreshNotifications();
   }, [refreshNotifications]);
 
   useEffect(() => {
@@ -96,7 +99,7 @@ export function NotificationProvider({ children }) {
       }
     };
 
-    connectStream();
+    void connectStream();
 
     return () => {
       cancelled = true;

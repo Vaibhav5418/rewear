@@ -27,7 +27,14 @@ function Navbar() {
 
   const notifContainerRef = useRef(null);
   const profileContainerRef = useRef(null);
+  const searchInputRef = useRef(null);
   const navigate = useNavigate();
+
+  useEffect(() => {
+    if (searchOpen && searchInputRef.current) {
+      searchInputRef.current.focus();
+    }
+  }, [searchOpen]);
 
   useEffect(() => {
     const handleKeyDown = (e) => {
@@ -359,8 +366,8 @@ function Navbar() {
             className="hidden border-t border-line py-3 md:flex md:items-center md:gap-4"
           >
             <input
+              ref={searchInputRef}
               type="search"
-              autoFocus
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search cashmere, tailored coats, linen..."

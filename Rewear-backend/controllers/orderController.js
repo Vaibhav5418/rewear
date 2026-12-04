@@ -440,7 +440,7 @@ exports.createCheckoutOrder = async (req, res) => {
           title: "You made a sale!",
           body: `Order #${createdOrder._id.toString().slice(-6)} confirmed. Rs. ${creditsBySeller.get(sellerId)} credited.`,
           link: "/orders",
-        });
+        }).catch(() => {});
       }
 
       return res.status(201).json({
@@ -738,7 +738,7 @@ exports.handleRazorpayWebhook = async (req, res) => {
           title: "Automatic refund initiated",
           body: `Your reservation for order #${order._id.toString().slice(-6)} expired before payment settled. A refund has been initiated.`,
           link: "/orders",
-        });
+        }).catch(() => {});
       }
     } else if (eventType === "payment.failed" && rzpOrderId) {
       await runInTransaction(async (session) => {
@@ -884,7 +884,7 @@ exports.refundOrderByAdmin = async (req, res) => {
       title: `Order #${refundedOrder._id.toString().slice(-6)} refunded`,
       body: reason,
       link: "/orders",
-    });
+    }).catch(() => {});
 
     res.json({ message: "Order refunded successfully", order: refundedOrder });
   } catch (err) {
@@ -897,8 +897,8 @@ exports.refundOrderByAdmin = async (req, res) => {
 
 exports.getMyOrders = async (req, res) => {
   try {
-    const page = Math.max(1, parseInt(req.query?.page, 10) || 1);
-    const limit = Math.min(50, Math.max(1, parseInt(req.query?.limit, 10) || 25));
+    const page = Math.max(1, Number.parseInt(req.query?.page, 10) || 1);
+    const limit = Math.min(50, Math.max(1, Number.parseInt(req.query?.limit, 10) || 25));
     const skip = (page - 1) * limit;
 
     const query = { buyer: req.user._id };
@@ -927,8 +927,8 @@ exports.getMyOrders = async (req, res) => {
 
 exports.getMySales = async (req, res) => {
   try {
-    const page = Math.max(1, parseInt(req.query?.page, 10) || 1);
-    const limit = Math.min(50, Math.max(1, parseInt(req.query?.limit, 10) || 25));
+    const page = Math.max(1, Number.parseInt(req.query?.page, 10) || 1);
+    const limit = Math.min(50, Math.max(1, Number.parseInt(req.query?.limit, 10) || 25));
     const skip = (page - 1) * limit;
 
     const query = {

@@ -365,10 +365,7 @@ function Checkout() {
           </div>
 
           {walletBalance > 0 && (
-            <label
-              htmlFor="checkout-useWallet"
-              className="flex cursor-pointer items-start gap-3 border border-forest/25 bg-forest-tint p-4"
-            >
+            <div className="flex items-start gap-3 border border-forest/25 bg-forest-tint p-4">
               <input
                 id="checkout-useWallet"
                 type="checkbox"
@@ -376,15 +373,15 @@ function Checkout() {
                 onChange={(e) => setUseWallet(e.target.checked)}
                 className="mt-1 h-4 w-4 accent-forest"
               />
-              <div className="text-xs">
-                <p className="font-medium text-charcoal">
+              <label htmlFor="checkout-useWallet" className="cursor-pointer text-xs">
+                <span className="block font-medium text-charcoal">
                   Apply REWEAR Wallet Balance (Rs. {walletBalance.toLocaleString("en-IN")})
-                </p>
-                <p className="mt-0.5 text-charcoal-soft">
+                </span>
+                <span className="mt-0.5 block text-charcoal-soft">
                   Apply up to Rs. {Math.min(walletBalance, subtotal).toLocaleString("en-IN")} toward this order.
-                </p>
-              </div>
-            </label>
+                </span>
+              </label>
+            </div>
           )}
 
           <div className="space-y-2 border-b border-line pb-4 text-sm">

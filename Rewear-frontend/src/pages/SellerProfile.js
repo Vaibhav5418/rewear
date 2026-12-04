@@ -206,10 +206,17 @@ function SellerProfile() {
                 <h3 className="font-serif text-xl text-charcoal">Leave a Review</h3>
 
                 <div className="mt-4">
-                  <label className="mb-2 block text-[10px] font-medium uppercase tracking-[0.18em] text-olive">
+                  <span
+                    id="seller-rating-label"
+                    className="mb-2 block text-[10px] font-medium uppercase tracking-[0.18em] text-olive"
+                  >
                     Rating
-                  </label>
-                  <div className="flex gap-2">
+                  </span>
+                  <div
+                    role="group"
+                    aria-labelledby="seller-rating-label"
+                    className="flex gap-2"
+                  >
                     {[1, 2, 3, 4, 5].map((star) => (
                       <button
                         key={star}
